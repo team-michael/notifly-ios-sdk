@@ -8,6 +8,7 @@
 import Combine
 import Dispatch
 import Foundation
+import NotiflyCore
 import UIKit
 
 @available(iOSApplicationExtension, unavailable)
@@ -16,10 +17,17 @@ class InAppMessageManager {
     let userStateManager: UserStateManager
     private var eventListeners: [InAppMessageEventListener] = []
     private let renderer: InAppMessageRenderer
+    private let getUserID: () -> String?
     private var scheduledWorkItems: [String: DispatchWorkItem] = [:]
     private let scheduleLock = NSLock()
 
-    init(owner: String?, projectId: String, renderingBaseURL: String = NotiflyConstant.EndPoint.popupRenderingEndPoint) {
+    init(
+        owner: String?,
+        projectId: String,
+        renderingBaseURL: String = NotiflyConstant.EndPoint.popupRenderingEndPoint,
+        getUserID: @escaping () -> String? = { try? Notifly.main.userManager.getNotiflyUserID() }
+    ) {
+        self.getUserID = getUserID
         userStateManager = UserStateManager(owner: owner)
         renderer = InAppMessageRenderer(
             projectId: projectId,
@@ -31,101 +39,61 @@ class InAppMessageManager {
     func mayTriggerInAppMessage(
         eventName: String,
         eventParams: [String: Any]?,
-        segmentationEventParamKeys _: [String]?
+        at evaluationTime: Date = Date()
     ) {
         guard !Notifly.inAppMessageDisabled else {
             return
         }
 
-        checkCancellationConditions(eventName: eventName, eventParams: eventParams)
+        let event = EventSnapshot(
+            name: eventName,
+            parameters: PopupSegmentation.bridgeRecord(eventParams ?? [:]),
+            unavailableParameterKeys: []
+        )
+        checkCancellationConditions(event: event)
 
-        if var campaignsToTrigger = getCampaignsShouldBeTriggered(
-            eventName: eventName,
-            eventParams: eventParams
-        ) {
-            if campaignsToTrigger.isEmpty {
-                return
-            }
-            campaignsToTrigger.sort(by: { $0.updatedAt > $1.updatedAt })
-            for campaignToTrigger in campaignsToTrigger {
-                if let notiflyInAppMessageData = prepareInAppMessageData(
-                    campaign: campaignToTrigger,
-                    eventName: eventName,
-                    eventParams: eventParams
-                ) {
-                    showInAppMessage(
-                        userID: try? Notifly.main.userManager.getNotiflyUserID(),
-                        notiflyInAppMessageData: notiflyInAppMessageData
-                    )
-                }
+        let campaignsToTrigger = getCampaignsShouldBeTriggered(event: event, at: evaluationTime)
+            .sorted { $0.updatedAt > $1.updatedAt }
+        for campaign in campaignsToTrigger {
+            if let data = prepareInAppMessageData(campaign: campaign, eventName: eventName, eventParams: eventParams) {
+                showInAppMessage(userID: getUserID(), notiflyInAppMessageData: data)
             }
         }
     }
 
-    /* method for showing in-app message */
-    private func getCampaignsShouldBeTriggered(eventName: String, eventParams: [String: Any]?)
-        -> [Campaign]?
-    {
-        let candidateCampaigns = userStateManager.getInAppMessageCampaigns()
-        if candidateCampaigns.isEmpty {
-            return []
+    private func getCampaignsShouldBeTriggered(event: EventSnapshot, at evaluationTime: Date) -> [Campaign] {
+        let now = Int(evaluationTime.timeIntervalSince1970)
+        let candidates = userStateManager.getInAppMessageCampaigns().filter { campaign in
+            isCampaignActive(campaign: campaign, now: now)
+                && SegmentEvaluatorKt.matchesEvent(predicates: campaign.triggerPredicates, event: event)
         }
-        let campaignsToTrigger =
-            candidateCampaigns
-            .filter {
-                isCampaignActive(campaign: $0)
-            }
-            .filter {
-                matchTriggeringConditions(campaign: $0, eventName: eventName)
-            }
-            .filter {
-                matchTriggeringFilters(campaign: $0, eventName: eventName, eventParams: eventParams)
-            }
-            .filter {
-                let currentUserData: UserData = userStateManager.userData
-                let currentEventData: EventData = userStateManager.eventData
-                return SegmentationHelper.isEntityOfSegment(
-                    campaign: $0,
-                    eventParams: eventParams,
-                    userData: currentUserData,
-                    eventData: currentEventData
-                )
-            }
+        guard !candidates.isEmpty else { return [] }
 
-        if campaignsToTrigger.isEmpty {
-            return nil
+        let identity = try? NotiflyStore.loadIdentity()
+        let eligible = candidates.filter { campaign in
+            guard campaign.testing else { return true }
+            guard let externalUserID = identity?.externalUserID else { return false }
+            return campaign.allowlist?.contains(externalUserID) == true
         }
-        return campaignsToTrigger
+        guard !eligible.isEmpty else { return [] }
+
+        let requiredHistory = Set(eligible.flatMap { $0.segmentEventNames })
+        let context = PopupSegmentation.context(
+            userData: userStateManager.userData,
+            identity: identity,
+            event: event,
+            eventHistory: userStateManager.eventData.segmentHistory(for: requiredHistory),
+            at: evaluationTime
+        )
+        return eligible.filter { SegmentEvaluatorKt.evaluateSegment(segment: $0.segment, context: context) }
     }
 
-    private func isCampaignActive(campaign: Campaign) -> Bool {
-        let now = AppHelper.getCurrentTimestamp(unit: .second)
+    private func isCampaignActive(campaign: Campaign, now: Int) -> Bool {
         let startTimestamp = campaign.campaignStart
         if let endTimestamp = campaign.campaignEnd {
             return now >= startTimestamp && now <= endTimestamp
         }
         return now >= startTimestamp
-    }
-
-    private func matchTriggeringConditions(campaign: Campaign, eventName: String) -> Bool {
-        return campaign.triggeringConditions.match(eventName: eventName)
-    }
-
-    private func matchTriggeringFilters(
-        campaign: Campaign,
-        eventName _: String,
-        eventParams: [String: Any]?
-    ) -> Bool {
-        if let paramsFilterCondition = campaign.triggeringEventFilters,
-            !TriggeringEventFilter.matchFilterCondition(
-                filters: paramsFilterCondition.filters,
-                eventParams: eventParams
-            )
-        {
-            return false
-        }
-
-        return true
     }
 
     private func isHiddenTemplate(templateName: String, userData: UserData) -> Bool {
@@ -239,7 +207,7 @@ class InAppMessageManager {
     /// Applies the existing display checks before and after the asynchronous render request.
     private func canPresentInAppMessage(userID: String, data: InAppMessageData) -> Bool {
         guard !Notifly.inAppMessageDisabled,
-            userID == (try? Notifly.main.userManager.getNotiflyUserID()),
+            userID == getUserID(),
             UIApplication.shared.applicationState == .active,
             WebViewModalViewController.openedInAppMessageCount == 0
         else { return false }
@@ -275,26 +243,15 @@ class InAppMessageManager {
         item?.cancel()
     }
 
-    private func checkCancellationConditions(eventName: String, eventParams: [String: Any]?) {
+    private func checkCancellationConditions(event: EventSnapshot) {
         let scheduledIds = getScheduledCampaignIds()
         if scheduledIds.isEmpty { return }
 
         let campaigns = userStateManager.getInAppMessageCampaigns()
         for campaignId in scheduledIds {
             guard let campaign = campaigns.first(where: { $0.id == campaignId }),
-                let cancellationConditions = campaign.cancellationConditions
+                SegmentEvaluatorKt.matchesEvent(predicates: campaign.cancellationPredicates, event: event)
             else { continue }
-
-            guard cancellationConditions.match(eventName: eventName) else { continue }
-
-            if let filters = campaign.cancellationEventFilters,
-                !TriggeringEventFilter.matchFilterCondition(
-                    filters: filters.filters,
-                    eventParams: eventParams
-                )
-            {
-                continue
-            }
 
             descheduleInAppMessage(campaignId: campaignId)
         }

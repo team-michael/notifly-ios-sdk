@@ -27,8 +27,8 @@ class AppHelper {
         }
     }
 
-    static func getCurrentTimestamp(unit: TimeConstant.TimestampUnit = .microsecond) -> Int {
-        return Int(Date().timeIntervalSince1970 * Double(unit.rawValue))
+    static func getCurrentTimestamp(unit: TimeConstant.TimestampUnit = .microsecond, at date: Date = Date()) -> Int {
+        return Int(date.timeIntervalSince1970 * Double(unit.rawValue))
     }
 
     static func getAppVersion() -> String? {

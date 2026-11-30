@@ -34,28 +34,13 @@ enum NotiflyHelper {
         return getSdkWrapperType() ?? NotiflySdkConfig.sdkType
     }
 
-    static func getDateStringBeforeNDays(n: Int?) -> String? {
-        guard let n = n else {
-            return nil
-        }
-        guard n >= 0 else {
-            return nil
-        }
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "yyyy-MM-dd"
-        let currentDate = Date()
-        let calendar = Calendar.current
-        if let modifiedDate = calendar.date(byAdding: .day, value: -n, to: currentDate) {
-            return dateFormatter.string(from: modifiedDate)
-        }
-        return nil
-    }
-
-    static func getCurrentDate() -> String {
-        let currentDate = Date()
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "yyyy-MM-dd"
-        return dateFormatter.string(from: currentDate)
+    static func getKSTDate(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = TimeZone(secondsFromGMT: 9 * TimeConstant.oneHourInSeconds)
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
     }
 
     static func calculateHideUntil(
@@ -101,35 +86,6 @@ enum NotiflyHelper {
         catch {
             Logger.info("Invalid regex pattern \(regex)")
             return false
-        }
-    }
-}
-
-@available(iOSApplicationExtension, unavailable)
-enum NotiflyStringComparator {
-
-    static func compare(reference: String, operator: NotiflyStringOperator, rhs: String) -> Bool {
-        switch `operator` {
-        case .equals:
-            return reference == rhs
-        case .notEquals:
-            return reference != rhs
-        case .startsWith:
-            return reference.hasPrefix(rhs)
-        case .doesNotStartWith:
-            return !reference.hasPrefix(rhs)
-        case .contains:
-            return reference.contains(rhs)
-        case .doesNotContain:
-            return !reference.contains(rhs)
-        case .endsWith:
-            return reference.hasSuffix(rhs)
-        case .doesNotEndWith:
-            return !reference.hasSuffix(rhs)
-        case .matchesRegex:
-            return NotiflyHelper.testRegex(reference, regex: rhs)
-        case .doesNotMatchRegex:
-            return !NotiflyHelper.testRegex(reference, regex: rhs)
         }
     }
 }

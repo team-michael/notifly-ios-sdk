@@ -238,9 +238,10 @@ class UserStateManager {
     func incrementEic(
         eventName: String,
         eventParams: [String: Any]?,
-        segmentationEventParamKeys: [String]?
+        segmentationEventParamKeys: [String]?,
+        at occurrenceTime: Date
     ) {
-        let dt = NotiflyHelper.getCurrentDate()
+        let dt = NotiflyHelper.getKSTDate(occurrenceTime)
         let eicID = EventIntermediateCount.generateId(
             eventName: eventName,
             eventParams: eventParams,

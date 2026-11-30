@@ -146,7 +146,8 @@ class TrackingManager {
             }
             let userID = (try? notifly.userManager.getNotiflyUserID()) ?? ""
             let externalUserID = notifly.userManager.externalUserID
-            let currentTimestamp = AppHelper.getCurrentTimestamp()
+            let occurrenceTime = Date()
+            let currentTimestamp = AppHelper.getCurrentTimestamp(at: occurrenceTime)
 
             let trackingEventName = NotiflyHelper.getEventName(
                 event: eventName,
@@ -155,12 +156,13 @@ class TrackingManager {
             notifly.inAppMessageManager.userStateManager.incrementEic(
                 eventName: trackingEventName,
                 eventParams: eventParams,
-                segmentationEventParamKeys: segmentationEventParamKeys
+                segmentationEventParamKeys: segmentationEventParamKeys,
+                at: occurrenceTime
             )
             notifly.inAppMessageManager.mayTriggerInAppMessage(
                 eventName: trackingEventName,
                 eventParams: eventParams,
-                segmentationEventParamKeys: segmentationEventParamKeys
+                at: occurrenceTime
             )
 
             defer { finishTask() }
