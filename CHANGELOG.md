@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.10.0] - 2026-12-03
+
+### Changed
+
+- Evaluate in-app message segments and trigger and cancellation conditions with the shared KMP Core v0.2.0.
+- Use Korea Standard Time for in-app message event-count windows.
+
 ## [2.9.0] - 2026-11-25
 
 ### Changed

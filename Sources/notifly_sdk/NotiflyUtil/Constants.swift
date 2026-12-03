@@ -2,7 +2,7 @@ import Foundation
 
 enum NotiflySdkConfig {
 
-    static let sdkVersion: String = "2.9.0"
+    static let sdkVersion: String = "2.10.0"
     static var sdkWrapperVersion: String?
     static let sdkType: String = "native"
     static var sdkWrapperType: SdkWrapperType?
@@ -89,61 +89,4 @@ enum TimeConstant {
         case second = 1
         case microsecond = 1_000_000
     }
-}
-
-enum NotiflyValueType: String {
-
-    case string = "TEXT"
-    case int = "INT"
-    case bool = "BOOL"
-    case double = "DOUBLE"
-    case array = "ARRAY"
-    case cgFloat = "CGFLOAT"
-}
-
-struct NotiflyValue {
-
-    let type: String?
-    let value: Any?
-
-    init?(type: String?, value: Any?) {
-        guard let type = type else {
-            return nil
-        }
-
-        self.type = type
-        self.value = value
-    }
-}
-
-enum NotiflyOperator: String {
-
-    case isNull = "IS_NULL"
-    case isNotNull = "IS_NOT_NULL"
-    case equal = "="
-    case notEqual = "<>"
-    case contains = "@>"
-    case greaterThan = ">"
-    case greaterOrEqualThan = ">="
-    case lessThan = "<"
-    case lessOrEqualThan = "<="
-}
-
-enum NotiflyTriggeringConditonType: String {
-
-    case eventName = "event_name"
-}
-
-enum NotiflyStringOperator: String {
-
-    case equals = "="
-    case notEquals = "!="
-    case startsWith = "starts_with"
-    case doesNotStartWith = "does_not_start_with"
-    case endsWith = "ends_with"
-    case doesNotEndWith = "does_not_end_with"
-    case contains
-    case doesNotContain = "does_not_contain"
-    case matchesRegex = "matches_regex"
-    case doesNotMatchRegex = "does_not_match_regex"
 }

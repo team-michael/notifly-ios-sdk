@@ -6,27 +6,26 @@
 //
 
 import Foundation
+import NotiflyCore
 
 @available(iOSApplicationExtension, unavailable)
 struct Campaign {
 
     let id: String
 
-    let triggeringConditions: TriggeringConditions
-    let triggeringEventFilters: TriggeringEventFilters?
+    let triggerPredicates: PreparedEventPredicates
 
     let campaignStart: Int
     let campaignEnd: Int?
     let delay: Int
     let reEligibleCondition: NotiflyReEligibleConditionEnum.ReEligibleCondition?
-    let cancellationConditions: TriggeringConditions?
-    let cancellationEventFilters: TriggeringEventFilters?
+    let cancellationPredicates: PreparedEventPredicates
 
     let testing: Bool
     let allowlist: [String]?
 
-    let segmentType: NotiflySegmentation.SegmentationType
-    let segmentInfo: NotiflySegmentation.SegmentInfo?
+    let segment: PreparedSegment
+    let segmentEventNames: Set<String>
 
     let message: Message
 
@@ -36,10 +35,6 @@ struct Campaign {
         guard let id = from["id"] as? String,
             let channel = from["channel"] as? String,
             channel == InAppMessageConstant.inAppMessageChannel,
-
-            let triggeringConditions = try? TriggeringConditions(
-                from: from["triggering_conditions"]
-            ),
 
             let rawStatusValue = from["status"] as? Int,
             let campaignStatus = CampaignStatus(rawValue: rawStatusValue),
@@ -53,9 +48,7 @@ struct Campaign {
                 properties: messageDict["modal_properties"] as? [String: Any]
             ),
 
-            let rawSegmentType = from["segment_type"] as? String,
-            let segmentType = NotiflySegmentation.SegmentationType(rawValue: rawSegmentType),
-            segmentType == .conditionBased,
+            from["segment_type"] as? String == "condition",
             let segmentInfoDict = from["segment_info"] as? [String: Any],
 
             let updatedAt = from["updated_at"] as? String
@@ -65,8 +58,9 @@ struct Campaign {
 
         self.id = id
 
-        self.triggeringConditions = triggeringConditions
-        triggeringEventFilters = try? TriggeringEventFilters(from: from["triggering_event_filters"])
+        triggerPredicates = PopupSegmentation.compileEventPredicates(
+            conditions: from["triggering_conditions"], filters: from["triggering_event_filters"]
+        )
 
         let campaignStarts: [Int] = (from["starts"] as? [Int]) ?? []
         campaignStart = !campaignStarts.isEmpty ? campaignStarts[0] : 0
@@ -75,14 +69,16 @@ struct Campaign {
         reEligibleCondition = NotiflyReEligibleConditionEnum.ReEligibleCondition(
             from: from["re_eligible_condition"] as? [String: Any]
         )
-        cancellationConditions = try? TriggeringConditions(from: from["cancellation_conditions"])
-        cancellationEventFilters = try? TriggeringEventFilters(from: from["cancellation_event_filters"])
+        cancellationPredicates = PopupSegmentation.compileEventPredicates(
+            conditions: from["cancellation_conditions"], filters: from["cancellation_event_filters"]
+        )
 
         self.testing = testing
         allowlist = testing ? from["whitelist"] as? [String] : []
 
-        self.segmentType = segmentType
-        segmentInfo = NotiflySegmentation.SegmentInfo(from: segmentInfoDict)
+        let wire = PopupSegmentation.bridgeRecord(segmentInfoDict)
+        segment = SegmentEvaluatorKt.compilePopupSegment(wire: wire)
+        segmentEventNames = PopupSegmentation.eventNames(in: wire)
 
         message = Message(
             htmlURL: htmlURL,
@@ -147,10 +143,7 @@ struct ModalProperties {
         position = properties["position"] as? String
 
         func castPropertyToCGFloat(value: Any?) -> CGFloat? {
-            return NotiflyValueComparator.castAnyToSpecifiedType(
-                value: value,
-                type: NotiflyValueType.cgFloat.rawValue
-            ) as? CGFloat
+            return NotiflyValueComparator.castToCGFloat(value: value)
         }
 
         width = castPropertyToCGFloat(value: properties["width"])

@@ -60,8 +60,7 @@ extension Notifly {
             onServerEventTriggered: { [weak inAppMgr] name, params in
                 inAppMgr?.mayTriggerInAppMessage(
                     eventName: name,
-                    eventParams: params,
-                    segmentationEventParamKeys: nil
+                    eventParams: params
                 )
             },
             canConnect: { Notifly.isApplicationInForeground() }

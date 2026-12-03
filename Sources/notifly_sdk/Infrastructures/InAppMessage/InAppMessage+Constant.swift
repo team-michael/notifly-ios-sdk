@@ -10,8 +10,6 @@ import Foundation
 @available(iOSApplicationExtension, unavailable)
 enum InAppMessageConstant {
 
-    static let segmentInfoDefaultGroupOperator = "OR"
-    static let segmentInfoDefaultConditionOperator = "AND"
     static let eicIdSeparator = "~|~"
     static let injectedJavaScript = """
         const button_trigger = document.getElementById('notifly-button-trigger'); button_trigger.addEventListener('click', function(event){

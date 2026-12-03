@@ -1,4 +1,5 @@
 import Foundation
+import NotiflyCore
 
 //
 //  InAppMessage.swift
@@ -17,8 +18,6 @@ struct UserData {
     var appVersion: String?
     var sdkVersion: String?
     var sdkType: String
-    var createdAt: TimeInterval?
-    var updatedAt: TimeInterval?
 
     init(data: [String: Any]) {
         userProperties = (data["user_properties"] as? [String: Any]) ?? [:]
@@ -31,45 +30,6 @@ struct UserData {
         randomBucketNumber = NotiflyHelper.parseRandomBucketNumber(
             num: data["random_bucket_number"]
         )
-        if let createdAtStr = data["created_at"] as? String {
-            let dateFormatter = DateFormatter()
-            dateFormatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSSZ"
-            createdAt = dateFormatter.date(from: createdAtStr)?.timeIntervalSince1970
-        }
-
-        if let updatedAtStr = data["updated_at"] as? String {
-            let dateFormatter = DateFormatter()
-            dateFormatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSSZ"
-            updatedAt = dateFormatter.date(from: updatedAtStr)?.timeIntervalSince1970
-        }
-        else {
-            updatedAt = TimeInterval(AppHelper.getCurrentTimestamp(unit: .second))
-        }
-    }
-
-    func get(key: String) -> Any? {
-        switch key {
-        case "external_user_id":
-            return try? Notifly.main.userManager.externalUserID
-        case "platform":
-            return platform
-        case "os_version":
-            return osVersion
-        case "app_version":
-            return appVersion
-        case "sdk_version":
-            return sdkVersion
-        case "sdk_type":
-            return sdkType
-        case "created_at":
-            return createdAt
-        case "updated_at":
-            return updatedAt
-        case "random_bucket_number":
-            return randomBucketNumber
-        default:
-            return nil
-        }
     }
 
     static func merge(p1: UserData, p2: UserData) -> UserData {
@@ -79,33 +39,16 @@ struct UserData {
         mergedUserProperties.merge(p1.userProperties) { _, new in new }
         mergedCampaignHiddenUntil.merge(p2.campaignHiddenUntil) { _, new in new }
         mergedCampaignHiddenUntil.merge(p1.campaignHiddenUntil) { _, new in new }
-        var data: [String: Any] = [
+        return UserData(data: [
             "user_properties": mergedUserProperties,
-            "campaign_hidden_until": mergedCampaignHiddenUntil
-        ]
-
-        data["platform"] = p1.platform
-        data["os_version"] = p1.osVersion
-        data["sdk_type"] = p1.sdkType
-        if let appVersion = p1.appVersion ?? p2.appVersion {
-            data["app_version"] = appVersion
-        }
-        if let sdkVersion = p1.sdkVersion ?? p2.sdkVersion {
-            data["sdk_version"] = sdkVersion
-        }
-        data["random_bucket_number"] = p1.randomBucketNumber
-        if let createdAt = p1.createdAt ?? p2.createdAt {
-            data["created_at"] = createdAt
-        }
-
-        // updatedAt is always updated with current timestamp
-        return UserData(data: data)
+            "campaign_hidden_until": mergedCampaignHiddenUntil,
+            "random_bucket_number": p1.randomBucketNumber as Any
+        ])
     }
 
     mutating func clear() {
         userProperties = [:]
         campaignHiddenUntil = [:]
-        updatedAt = TimeInterval(AppHelper.getCurrentTimestamp(unit: .second))
     }
 
 }
@@ -159,6 +102,16 @@ struct EventData {
             }
         }
         return EventData(eventCounts: mergedEventCounts)
+    }
+
+    func segmentHistory(for names: Set<String>) -> [String: EventHistory] {
+        guard !names.isEmpty else { return [:] }
+        let counts = Dictionary(grouping: eventCounts.values.filter { names.contains($0.name) }, by: \.name)
+        // User state has no coverage metadata. Preserve the existing count interpretation, including zero rows.
+        return names.reduce(into: [:]) { history, name in
+            let rows = (counts[name] ?? []).map { EventCountRow(kstDate: $0.dt, count: Int64($0.count)) }
+            history[name] = EventHistory(rows: rows, allTime: true, coveredFrom: nil, coveredThrough: nil)
+        }
     }
 
     mutating func clear() {
