@@ -19,8 +19,6 @@
 사용하는 경우 확장 타겟에 Push Extension Pod를 추가합니다.
 
 ```ruby
-source 'https://cdn.cocoapods.org/'
-
 notifly_repo = 'https://github.com/team-michael/notifly-ios-sdk.git'
 notifly_tag = '<릴리스 태그>'
 
