@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'notifly_core'
-  s.version          = '2.9.0'
+  s.version          = '2.10.0'
   s.summary          = 'Notifly shared Core SDK.'
 
   s.description      = <<-DESC
@@ -13,7 +13,7 @@ Pod::Spec.new do |s|
   s.source           = {
     :http => "https://github.com/team-michael/notifly-ios-sdk/releases/download/#{s.version}/NotiflyCore.xcframework.zip",
     # Updated together with the SwiftPM checksum by prepare_kmp_core_release.rb.
-    :sha256 => 'ba34578aa52de6065ceaf088f8b7f886c82eab639c6e238c7fee4ce379d78088'
+    :sha256 => 'ecab003348741187cefc17591508afa5d62ed1e6bc425d4a1b131636fe480991'
   }
 
   s.ios.deployment_target = '15.0'
