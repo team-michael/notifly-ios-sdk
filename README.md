@@ -22,21 +22,22 @@
 source 'https://cdn.cocoapods.org/'
 
 notifly_repo = 'https://github.com/team-michael/notifly-ios-sdk.git'
+notifly_tag = '<릴리스 태그>'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'notifly_sdk', :git => notifly_repo, :branch => 'main'
+  pod 'notifly_sdk', :git => notifly_repo, :tag => notifly_tag
 end
 
 target 'NotificationService' do
   use_frameworks! :linkage => :static
-  pod 'notifly_sdk_push_extension', :git => notifly_repo, :branch => 'main'
+  pod 'notifly_sdk_push_extension', :git => notifly_repo, :tag => notifly_tag
 end
 ```
 
+`notifly_tag`에는 위 설치 방식을 지원하는 릴리스 태그를 입력합니다. 앱과 푸시 확장은
+이 태그로 같은 SDK 버전을 설치합니다.
 기존 Podfile에 `notifly_core`를 직접 선언했다면 새 SDK로 전환할 때 해당 줄을 제거합니다.
-설치할 버전을 고정하려면 선언한 Notifly Pod에 Git 설치를 지원하는 동일한 릴리스 태그를
-`:tag`로 지정합니다.
 
 ## 테스트 앱 실행
 
