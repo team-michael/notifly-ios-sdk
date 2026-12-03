@@ -16,6 +16,18 @@ Pod::Spec.new do |s|
     :sha256 => 'ecab003348741187cefc17591508afa5d62ed1e6bc425d4a1b131636fe480991'
   }
 
+  # A Git Podfile source checks out the repo instead of downloading s.source.
+  s.prepare_command  = <<~CMD
+    if [ ! -d NotiflyCore.xcframework ]; then
+      archive=$(mktemp)
+      trap 'rm -f "$archive"' EXIT
+      curl --fail --location --silent --show-error --retry 3 \\
+        --output "$archive" '#{s.source.fetch(:http)}'
+      printf '%s  %s\\n' '#{s.source.fetch(:sha256)}' "$archive" | shasum -a 256 --check
+      unzip -q "$archive"
+    fi
+  CMD
+
   s.ios.deployment_target = '15.0'
   s.swift_versions = '5.0'
   s.vendored_frameworks = 'NotiflyCore.xcframework'

@@ -13,6 +13,31 @@
 ## 앱에서 Notifly SDK 사용하기
 [Notifly 개발자 문서](https://docs.notifly.tech/ko/developer-guide/client-sdk/ios-sdk)를 참고해주세요.
 
+### GitHub에서 CocoaPods로 설치하기
+
+앱 타겟에 같은 GitHub 저장소의 SDK와 Core를 선언합니다. Notification Service Extension을
+사용하는 경우 확장 타겟에 Push Extension Pod를 추가합니다.
+
+```ruby
+source 'https://cdn.cocoapods.org/'
+
+notifly_repo = 'https://github.com/team-michael/notifly-ios-sdk.git'
+
+target 'MyApp' do
+  use_frameworks! :linkage => :static
+  pod 'notifly_sdk', :git => notifly_repo, :branch => 'main'
+  pod 'notifly_core', :git => notifly_repo, :branch => 'main'
+end
+
+target 'NotificationService' do
+  use_frameworks! :linkage => :static
+  pod 'notifly_sdk_push_extension', :git => notifly_repo, :branch => 'main'
+end
+```
+
+설치할 버전을 고정하려면 세 Pod에 Git 설치를 지원하는 동일한 릴리스 태그를
+`:tag`로 지정합니다.
+
 ## 테스트 앱 실행
 
 `NotiflyExample/NotiflyTestApp.xcodeproj`를 열고 `NotiflyTestApp` scheme을 실행합니다.
