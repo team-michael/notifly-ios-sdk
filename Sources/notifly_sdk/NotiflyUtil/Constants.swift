@@ -2,7 +2,7 @@ import Foundation
 
 enum NotiflySdkConfig {
 
-    static let sdkVersion: String = "2.9.0"
+    static let sdkVersion: String = "2.10.0"
     static var sdkWrapperVersion: String?
     static let sdkType: String = "native"
     static var sdkWrapperType: SdkWrapperType?
