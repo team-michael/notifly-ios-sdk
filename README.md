@@ -15,7 +15,7 @@
 
 ### GitHub에서 CocoaPods로 설치하기
 
-앱 타겟에 같은 GitHub 저장소의 SDK와 Core를 선언합니다. Notification Service Extension을
+앱 타겟에 GitHub 저장소의 SDK를 선언하면 Core도 함께 설치됩니다. Notification Service Extension을
 사용하는 경우 확장 타겟에 Push Extension Pod를 추가합니다.
 
 ```ruby
@@ -26,7 +26,6 @@ notifly_repo = 'https://github.com/team-michael/notifly-ios-sdk.git'
 target 'MyApp' do
   use_frameworks! :linkage => :static
   pod 'notifly_sdk', :git => notifly_repo, :branch => 'main'
-  pod 'notifly_core', :git => notifly_repo, :branch => 'main'
 end
 
 target 'NotificationService' do
@@ -35,7 +34,8 @@ target 'NotificationService' do
 end
 ```
 
-설치할 버전을 고정하려면 세 Pod에 Git 설치를 지원하는 동일한 릴리스 태그를
+기존 Podfile에 `notifly_core`를 직접 선언했다면 새 SDK로 전환할 때 해당 줄을 제거합니다.
+설치할 버전을 고정하려면 선언한 Notifly Pod에 Git 설치를 지원하는 동일한 릴리스 태그를
 `:tag`로 지정합니다.
 
 ## 테스트 앱 실행
