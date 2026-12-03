@@ -14,9 +14,9 @@ on:
         description: "Version to be released"
         required: true
       skip_cocoapods:
-        description: "Skip CocoaPods release step"
+        description: "Skip publishing podspecs to the legacy CocoaPods Trunk registry"
         type: boolean
-        default: false
+        default: true
 
 jobs:
   build:

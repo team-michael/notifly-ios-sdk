@@ -10,6 +10,14 @@ require_relative 'wait_for_cocoapods'
 class CocoaPodsReleaseTest < Minitest::Test
   ROOT = File.expand_path('..', __dir__)
 
+  def test_release_skips_trunk_by_default
+    workflow = YAML.load_file(File.join(ROOT, '.github/workflows/release.yml'))
+    triggers = workflow.fetch('on') { workflow.fetch(true) }
+    inputs = triggers.fetch('workflow_dispatch').fetch('inputs')
+
+    assert_equal true, inputs.fetch('skip_cocoapods').fetch('default')
+  end
+
   # Removing the CDN guard, or moving it after Full publication, must fail.
   def test_full_publication_waits_for_core_index_and_spec
     workflow = YAML.load_file(File.join(ROOT, '.github/workflows/release.yml'))
