@@ -24,7 +24,7 @@ Pod::Spec.new do |s|
       curl --fail --location --silent --show-error --retry 3 \\
         --output "$archive" '#{s.source.fetch(:http)}'
       printf '%s  %s\\n' '#{s.source.fetch(:sha256)}' "$archive" | shasum -a 256 --check
-      unzip -q "$archive"
+      unzip -q "$archive" 'NotiflyCore.xcframework/*'
     fi
   CMD
 
