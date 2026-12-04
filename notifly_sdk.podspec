@@ -1,10 +1,10 @@
 Pod::Spec.new do |s|
   s.name             = 'notifly_sdk'
-  s.version          = '2.10.1'
+  s.version          = '2.11.0'
   s.summary          = 'Notifly iOS SDK.'
 
   s.description      = <<-DESC
-  NOTIFLY iOS SDK : 2.10.1
+  NOTIFLY iOS SDK : 2.11.0
   DESC
 
   s.homepage         = 'https://github.com/team-michael/notifly-ios-sdk'

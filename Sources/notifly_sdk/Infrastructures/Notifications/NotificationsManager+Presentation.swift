@@ -99,6 +99,8 @@ extension NotificationsManager {
 @available(iOSApplicationExtension, unavailable)
 extension NotificationsManager: UNUserNotificationCenterDelegate {
 
+    static var pushClickURLHandler: PushClickURLHandler?
+
     /// Handles a response forwarded by the public API; the host completes the system callback.
     @nonobjc public func userNotificationCenter(
         _: UNUserNotificationCenter,
@@ -131,22 +133,36 @@ extension NotificationsManager: UNUserNotificationCenterDelegate {
                 return
             }
 
-            if let urlString = pushData["url"] as? String,
-                let url = URL(string: urlString)
-            {
-                UIApplication.shared.open(url, options: [:]) { _ in
-                    main.trackingManager.trackPushClickInternalEvent(
-                        pushData: pushData,
-                        clickStatus: clickStatus
-                    )
-                }
-            }
-            else {
+            Self.handlePushClickURL(pushData: pushData, actionIdentifier: response.actionIdentifier, track: {
                 main.trackingManager.trackPushClickInternalEvent(
                     pushData: pushData,
                     clickStatus: clickStatus
                 )
-            }
+            })
+        }
+    }
+
+    static func handlePushClickURL(
+        pushData: [AnyHashable: Any],
+        actionIdentifier: String? = nil,
+        track: @escaping () -> Void,
+        open: (URL, @escaping () -> Void) -> Void = { url, completion in
+            UIApplication.shared.open(url, options: [:]) { _ in completion() }
+        }
+    ) {
+        guard let urlString = pushData["url"] as? String, let url = URL(string: urlString) else {
+            track()
+            return
+        }
+
+        if actionIdentifier != UNNotificationDismissActionIdentifier,
+            url.scheme != nil,
+            pushClickURLHandler?(url, pushData) == true
+        {
+            track()
+        }
+        else {
+            open(url, track)
         }
     }
 

@@ -74,6 +74,17 @@ import UIKit
         Logger.error("Deprecated Method.")
     }
 
+    /// Sets the handler for URLs opened by tapping a Notifly push notification.
+    ///
+    /// Register during app launch, before calling `initialize`, to handle taps that
+    /// launch the app. The handler replaces the previous registration. Coordinate
+    /// later changes with push response handling so they run sequentially.
+    ///
+    /// - Parameter handler: The new handler, or `nil` to restore default URL handling.
+    static func setPushClickURLHandler(handler: PushClickURLHandler?) {
+        NotificationsManager.pushClickURLHandler = handler
+    }
+
     /// Handles a user's interaction with a Notifly push notification.
     ///
     /// Forward this call from the notification-center delegate's response callback.
