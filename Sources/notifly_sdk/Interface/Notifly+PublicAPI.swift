@@ -73,9 +73,11 @@ import UIKit
         }
 
         if let pushData = Notifly.coldStartNotificationData {
-            if Notifly.coldStartNotificationActionIdentifier
-                == NotiflyConstant.AdPush.unsubscribeActionIdentifier
-            {
+            let actionIdentifier = Notifly.coldStartNotificationActionIdentifier
+            Notifly.coldStartNotificationData = nil
+            Notifly.coldStartNotificationActionIdentifier = nil
+
+            if actionIdentifier == NotiflyConstant.AdPush.unsubscribeActionIdentifier {
                 // On a cold-start unsubscribe action, open unsubscribe_url instead of the message URL.
                 if let urlString = pushData[NotiflyConstant.AdPush.unsubscribeUrlKey] as? String,
                     let url = URL(string: urlString)
@@ -84,26 +86,13 @@ import UIKit
                 }
             }
             else {
-                let clickStatus = "background"
-                if let urlString = pushData["url"] as? String,
-                    let url = URL(string: urlString)
-                {
-                    UIApplication.shared.open(url, options: [:]) { _ in
-                        main.trackingManager.trackPushClickInternalEvent(
-                            pushData: pushData,
-                            clickStatus: clickStatus
-                        )
-                    }
-                }
-                else {
+                NotificationsManager.handlePushClickURL(pushData: pushData, actionIdentifier: actionIdentifier, track: {
                     main.trackingManager.trackPushClickInternalEvent(
                         pushData: pushData,
-                        clickStatus: clickStatus
+                        clickStatus: "background"
                     )
-                }
+                })
             }
-            Notifly.coldStartNotificationData = nil
-            Notifly.coldStartNotificationActionIdentifier = nil
         }
 
         // NotificationsManager now handles all token acquisition logic
