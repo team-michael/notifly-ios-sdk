@@ -53,7 +53,8 @@ import UIKit
     init(
         projectId: String,
         username: String,
-        password: String
+        password: String,
+        configureNotifications: (NotificationsManager) -> Void
     ) {
         self.projectId = projectId
         NotiflyStore.register(projectId: projectId, org: username)
@@ -67,6 +68,7 @@ import UIKit
         userManager = UserManager()
 
         notificationsManager = NotificationsManager()
+        configureNotifications(notificationsManager)
         inAppMessageManager = InAppMessageManager(owner: (try? userManager.getNotiflyUserID()), projectId: projectId)
         super.init()
     }
@@ -80,13 +82,21 @@ import UIKit
     static func setup(
         projectId: String,
         username: String,
-        password: String
+        password: String,
+        configureNotifications: (NotificationsManager) -> Void = { $0.setup() }
     ) {
+        replaceMain {
+            Notifly(
+                projectId: projectId,
+                username: username,
+                password: password,
+                configureNotifications: configureNotifications
+            )
+        }
+    }
+
+    static func replaceMain(_ makeInstance: () -> Notifly?) {
         _main?.invalidateSSE()
-        _main = Notifly(
-            projectId: projectId,
-            username: username,
-            password: password
-        )
+        _main = makeInstance()
     }
 }

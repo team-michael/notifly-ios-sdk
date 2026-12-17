@@ -97,11 +97,6 @@ class NotificationsManager: NSObject {
 
     var deviceTokenPromise: Future<String, Error>.Promise?
 
-    override init() {
-        super.init()
-        setup()
-    }
-
     func application(
         _: UIApplication,
         didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
@@ -393,7 +388,7 @@ class NotificationsManager: NSObject {
         timeoutToken = nil
     }
 
-    private func setup() {
+    func setup() {
         startTokenAcquisition()
         registerAdPushCategory()
     }
