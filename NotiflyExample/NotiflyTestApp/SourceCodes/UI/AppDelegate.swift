@@ -38,8 +38,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
         Notifly.initialize(
             projectId: TestConstant.projectID,
-            username: TestConstant.username,
-            password: TestConstant.password
+            username: TestConstant.username
         )
 
         Notifly.addInAppMessageEventListener { eventName, eventParams in

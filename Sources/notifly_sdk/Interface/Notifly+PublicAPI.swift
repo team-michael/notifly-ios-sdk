@@ -23,21 +23,18 @@ import UIKit
     ///   - projectId: The Notifly project identifier associated with the application.
     ///   - username: The SDK authentication username. It also selects the shared
     ///     preferences suite named `group.notifly.<username>` for the app and extension.
-    ///   - password: The SDK authentication password for the supplied username.
     /// - Important: The host app and notification service extension must use matching
     ///   project and App Group settings to share notification-related SDK state.
     ///
     /// ```swift
     /// Notifly.initialize(
     ///     projectId: "YOUR_PROJECT_ID",
-    ///     username: "YOUR_USERNAME",
-    ///     password: "YOUR_PASSWORD"
+    ///     username: "YOUR_USERNAME"
     /// )
     /// ```
     static func initialize(
         projectId: String,
-        username: String,
-        password: String
+        username: String
     ) {
         guard FirebaseApp.app() != nil else {
             Logger.error(
@@ -54,7 +51,7 @@ import UIKit
         Notifly.setup(
             projectId: projectId,
             username: username,
-            password: password
+            password: username
         )
 
         guard let main = try? Notifly.main else {
@@ -107,6 +104,16 @@ import UIKit
             main.startSSE()
             finishTask()
         }
+    }
+
+    /// Initializes Notifly using the legacy signature. The supplied password is ignored.
+    @available(*, deprecated, message: "Use initialize(projectId:username:) instead.")
+    static func initialize(
+        projectId: String,
+        username: String,
+        password _: String
+    ) {
+        initialize(projectId: projectId, username: username)
     }
 
     /// Sets the wrapper SDK type attached to subsequent SDK metadata.
