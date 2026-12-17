@@ -3,8 +3,8 @@ import Foundation
 import PackageDescription
 
 // Updated by scripts/prepare_kmp_core_release.rb when an iOS SDK release is created.
-let releasedCoreVersion = "2.11.0"
-let releasedCoreChecksum = "f871d88283e2b4bf34555ef3137425ea9a2e57734a431e7b076e33703e714be9"
+let releasedCoreVersion = "2.12.0"
+let releasedCoreChecksum = "0a0e36753ea894f174950017f13a95dd0fb1c4c769febf352afb6df1efa5d830"
 let localCorePath = "build/NotiflyCore.xcframework"
 let localCoreURL = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent()
