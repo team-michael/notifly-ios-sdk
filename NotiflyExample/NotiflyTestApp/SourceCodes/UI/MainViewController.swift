@@ -8,7 +8,6 @@ class MainViewController: UIViewController {
 
     let projectIDTextField = UITextField()
     let usernameTextField = UITextField()
-    let passwordTextField = UITextField()
     let authorizeButton = UIButton()
 
     let authTokenTextView = UITextView()
@@ -29,8 +28,7 @@ class MainViewController: UIViewController {
 
     func authorizeWithCurrentIntputs() {
         guard projectIDTextField.checkAndRetrieveValueText() != nil,
-            usernameTextField.checkAndRetrieveValueText() != nil,
-            passwordTextField.checkAndRetrieveValueText() != nil
+            usernameTextField.checkAndRetrieveValueText() != nil
         else {
             return
         }
@@ -61,7 +59,6 @@ class MainViewController: UIViewController {
         // Populate initial test values
         projectIDTextField.text = TestConstant.projectID
         usernameTextField.text = TestConstant.username
-        passwordTextField.text = TestConstant.password
 
         authTokenTextView.text = "null"
         pushTokenTextView.text = "null"
@@ -92,7 +89,6 @@ class MainViewController: UIViewController {
         // StackView Subviews
         stackView.addInputView(labelText: "Project ID", textfield: projectIDTextField)
         stackView.addInputView(labelText: "Username", textfield: usernameTextField)
-        stackView.addInputView(labelText: "Password", textfield: passwordTextField)
         stackView.addCTAView(labelText: "Authorize", button: authorizeButton, bgColor: UIColor.blue)
 
         stackView.addInfoView(labelText: "Auth Token", textView: authTokenTextView)

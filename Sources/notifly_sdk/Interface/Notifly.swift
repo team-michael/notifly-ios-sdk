@@ -4,7 +4,7 @@ import UIKit
 
 /// Provides the application-facing API for Notifly identity, events, and messaging.
 ///
-/// Configure Firebase and call `initialize(projectId:username:password:)` from the
+/// Configure Firebase and call `initialize(projectId:username:)` from the
 /// host application's launch lifecycle before using APIs that require SDK state.
 /// Access the SDK through its static methods rather than constructing an instance.
 ///
