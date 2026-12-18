@@ -8,6 +8,25 @@ import UIKit
 @available(iOSApplicationExtension, unavailable)
 @objc public extension Notifly {
 
+    /// Controls uploads of custom events recorded with `trackEvent`.
+    ///
+    /// Uploads default to enabled on each app launch. This in-memory setting takes
+    /// effect immediately, even before initialization, and survives user changes.
+    /// Each call to `trackEvent` keeps its upload decision, including during retries.
+    /// Re-enabling uploads never sends events recorded while disabled.
+    ///
+    /// Local event counts, in-app triggers and cancellations, and SDK-generated
+    /// events continue to work. Skipped events do not contribute to server-side
+    /// segments, journeys, or conversion reports.
+    ///
+    /// - Parameter enabled: Pass `false` to stop uploading subsequent custom events
+    ///   or `true` to resume uploads.
+    /// - Important: Server-rendered in-app messages can still send the triggering
+    ///   event name and parameters to the rendering service.
+    static func setEventLoggingEnabled(_ enabled: Bool) {
+        TrackingManager.eventLoggingEnabled = enabled
+    }
+
     /// Queues a custom event for tracking and in-app campaign evaluation.
     ///
     /// Call after initialization. Event processing runs through the SDK's asynchronous

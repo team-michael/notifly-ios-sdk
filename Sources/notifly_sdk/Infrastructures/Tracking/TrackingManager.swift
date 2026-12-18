@@ -5,6 +5,13 @@ import UIKit
 @available(iOSApplicationExtension, unavailable)
 class TrackingManager {
 
+    private static let eventLoggingLock = NSLock()
+    private static var _eventLoggingEnabled = true
+    static var eventLoggingEnabled: Bool {
+        get { eventLoggingLock.withLock { _eventLoggingEnabled } }
+        set { eventLoggingLock.withLock { _eventLoggingEnabled = newValue } }
+    }
+
     let eventRequestPayloadPublisher: AnyPublisher<TrackingEvent, Never>
     let internalEventRequestPayloadPublisher: AnyPublisher<TrackingEvent, Never>
     private let eventPublisher = PassthroughSubject<TrackingRecord, Never>()
@@ -138,6 +145,7 @@ class TrackingManager {
         segmentationEventParamKeys: [String]?,
         lockAcquired: Bool = false
     ) {
+        let shouldUpload = isInternal || Self.eventLoggingEnabled
         Notifly.asyncWorker.addTask(lockAcquired: lockAcquired) { [weak self] finishTask in
             guard let self = self, let notifly = try? Notifly.main else {
                 Logger.error("Fail to track Event. \(eventName)")
@@ -166,6 +174,7 @@ class TrackingManager {
             )
 
             defer { finishTask() }
+            guard shouldUpload else { return }
 
             guard
                 let record = createTrackingRecord(
