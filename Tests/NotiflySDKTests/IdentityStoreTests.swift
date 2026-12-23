@@ -378,6 +378,9 @@ final class IdentityTestKeychain: KeychainProcessing {
         onOperation?()
         if let readStatus = readStatus { return (readStatus, nil) }
         guard let data = data else { return (errSecItemNotFound, nil) }
+        if query[kSecReturnAttributes as String] as? Bool == true {
+            return (errSecSuccess, [[kSecAttrAccessGroup as String: "TEAM.app"]] as NSArray)
+        }
         return (errSecSuccess, data as NSData)
     }
 
@@ -439,6 +442,20 @@ final class MigrationFixture {
             migrationDefaults: standard, legacyDeviceID: { [backend] in
                 try IdentityStore.legacyDeviceID(bundleID: "app", keychain: backend)
             })
+    }
+
+
+    func register(
+        group: Bool, device: String = "new-device", bundle: String = "app", build: String = "1",
+        isExtension: Bool = false
+    ) throws {
+        let scope = try IdentityStorageScope(bundleID: bundle, projectID: "project", username: "org") { _ in
+            group ? URL(fileURLWithPath: "/test") : nil
+        }
+        NotiflyStore.register(
+            projectId: "project", org: "org", isExtension: isExtension, defaults: legacy,
+            keychain: backend, newDeviceID: device, scope: scope,
+            host: IdentityHost(bundleID: bundle, version: "1.0", build: build), standard: standard)
     }
 
     func clear() {

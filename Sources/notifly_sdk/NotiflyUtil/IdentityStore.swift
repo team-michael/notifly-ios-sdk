@@ -84,8 +84,31 @@ final class IdentityStore {
             deviceID: current.deviceID,
             externalUserID: value
         )
-        if identity != current { try keychain.save(identity) }
+        if identity != current {
+            try? shared?.invalidate()
+            do {
+                try keychain.save(identity)
+            } catch {
+                publish(current)
+                throw error
+            }
+        }
+        publish(identity)
         cachedIdentity = identity
+    }
+
+    func retryPublication() {
+        lock.lock()
+        defer { lock.unlock() }
+        if let identity = cachedIdentity { publish(identity) }
+    }
+
+    private func publish(_ identity: StoredIdentity) {
+        do {
+            try shared?.publish(identity)
+        } catch {
+            Logger.error("Failed to refresh notification identity. Will retry on initialization or user change.")
+        }
     }
 
     /// Replaces the identity after resolving any pending migration.
@@ -97,6 +120,7 @@ final class IdentityStore {
         try validate(identity)
         _ = try loadUncached()
         try writeAndVerify(identity)
+        publish(identity)
         cachedIdentity = identity
     }
 
@@ -171,6 +195,7 @@ final class IdentityStore {
             migrationDefaults?.set(true, forKey: keychain.adoptionKey)
         }
         cachedIdentity = identity
+        if initial != nil { publish(identity) }
         return identity
     }
 

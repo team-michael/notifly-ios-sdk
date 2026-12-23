@@ -21,7 +21,10 @@ final class NotiflyStore {
         isExtension: Bool = false,
         defaults: UserDefaults? = nil,
         keychain: KeychainProcessing = SystemKeychain(),
-        newDeviceID: String? = nil
+        newDeviceID: String? = nil,
+        scope: IdentityStorageScope? = nil,
+        host: IdentityHost? = nil,
+        standard: UserDefaults? = nil
     ) {
         // Obtain UIKit data before taking storage locks. Keychain operations never hop queues.
         let deviceID = isExtension ? nil : (newDeviceID ?? AppHelper.makeNewDeviceID())
@@ -32,29 +35,36 @@ final class NotiflyStore {
             registration.initialIdentity.username == org,
             registration.isExtension == isExtension
         {
+            registration.store.retryPublication()
             return
         }
-        let shared = defaults ?? UserDefaults(suiteName: "group.notifly.\(org)") ?? .standard
-        self.projectId = projectId
-        notiflyUserDefaultsShared = shared
+        let standard = standard ?? defaults ?? .standard
+        let group = "group.notifly.\(org)"
+        let legacy = defaults ?? UserDefaults(suiteName: group) ?? standard
         identityRegistration = nil
+        self.projectId = nil
+        notiflyUserDefaultsShared = nil
         do {
-            guard !org.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                throw KeychainError.invalidConfiguration
+            let host = host ?? IdentityHost.current(isExtension: isExtension)
+            let scope = try scope ?? IdentityStorageScope(
+                bundleID: host?.bundleID ?? Bundle.main.bundleIdentifier ?? "",
+                projectID: projectId, username: org)
+            let shared = try scope.sharedGroup.map {
+                try SharedIdentityStore(
+                    group: $0, projectID: projectId, username: org, keychain: keychain, host: host)
             }
-            let keychain = try Keychain<StoredIdentity>(
-                service: "tech.notifly.identity",
-                account: projectId,
-                accessGroup: "group.notifly.\(org)",
-                keychain: keychain
-            )
+            let usesGroup = scope.sharedGroup != nil || isExtension
+            self.projectId = usesGroup ? projectId : "\(scope.localService).\(projectId)"
+            notiflyUserDefaultsShared = usesGroup ? legacy : standard
+            let local = try Keychain<StoredIdentity>(
+                service: isExtension ? "tech.notifly.identity" : scope.localService,
+                account: projectId, accessGroup: isExtension ? group : nil, keychain: keychain)
             let store = try IdentityStore(
-                projectID: projectId,
-                defaults: shared,
-                keychain: keychain,
-                isReadOnly: isExtension,
-                username: org
-            )
+                projectID: projectId, defaults: legacy, keychain: local,
+                isReadOnly: isExtension, username: org, shared: isExtension ? nil : shared,
+                migrationDefaults: standard, legacyDeviceID: {
+                    try IdentityStore.legacyDeviceID(bundleID: scope.bundleID, keychain: keychain)
+                })
             identityRegistration = IdentityRegistration(
                 store: store,
                 initialIdentity: StoredIdentity(

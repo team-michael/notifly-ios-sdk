@@ -22,3 +22,26 @@ struct IdentityStorageScope {
         sharedGroup = containerURL(group) == nil ? nil : group
     }
 }
+
+struct IdentityHost: Equatable {
+    let bundleID: String
+    let version: String
+    let build: String
+
+    static func current(isExtension: Bool) -> IdentityHost? {
+        let bundle: Bundle
+        if isExtension {
+            let app = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+            guard app.pathExtension == "app", let host = Bundle(url: app) else { return nil }
+            bundle = host
+        } else {
+            bundle = .main
+        }
+        guard let identifier = bundle.bundleIdentifier,
+            let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+            let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+            !version.isEmpty, !build.isEmpty
+        else { return nil }
+        return IdentityHost(bundleID: identifier, version: version, build: build)
+    }
+}

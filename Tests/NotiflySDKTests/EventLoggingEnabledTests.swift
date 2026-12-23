@@ -178,7 +178,8 @@ final class EventLoggingEnabledTests: XCTestCase {
             org: "sdk-user",
             defaults: defaults,
             keychain: IdentityTestKeychain(),
-            newDeviceID: "test-device"
+            newDeviceID: "test-device",
+            scope: try IdentityStorageScope(bundleID: "test.app", projectID: project, username: "sdk-user") { _ in nil }
         )
         EventLoggingURLProtocol.handleRecord = { [weak self] record in
             guard let self else { throw URLError(.cancelled) }
