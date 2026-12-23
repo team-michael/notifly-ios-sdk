@@ -150,17 +150,13 @@ final class IdentityStoreTests: XCTestCase {
         XCTAssertNotNil(fixture.defaults.object(forKey: "project_notifly_project_id"))
     }
 
-    func testReadOnlyStoreObservesAppChangesWithoutMigratingOrCleaning() throws {
+    func testReadOnlyStoreWithoutPublicationCannotMigrateOrChangeIdentity() throws {
         let fixture = try makeFixture(isReadOnly: true)
-        XCTAssertEqual(try fixture.store.load(), identity)
+        XCTAssertNil(try fixture.store.load())
         XCTAssertThrowsError(try fixture.store.save(identity)) { error in
             XCTAssertEqual(error as? IdentityStoreError, .readOnly)
         }
-        let loggedOut = StoredIdentity(
-            projectID: "project", username: "org", deviceID: identity.deviceID, externalUserID: nil
-        )
-        fixture.backend.data = try JSONEncoder().encode(loggedOut)
-        XCTAssertEqual(try fixture.store.load(), loggedOut)
+        XCTAssertThrowsError(try fixture.store.setExternalUserID(nil))
         assertLegacyPreserved(fixture.defaults)
         XCTAssertEqual(fixture.backend.writes, 0)
     }

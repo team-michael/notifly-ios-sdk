@@ -55,6 +55,7 @@ final class IdentityStore {
     func load() throws -> StoredIdentity? {
         lock.lock()
         defer { lock.unlock() }
+        if isReadOnly { return try shared?.loadPublished() }
         if let cachedIdentity = cachedIdentity { return cachedIdentity }
         return try loadUncached()
     }
@@ -166,7 +167,6 @@ final class IdentityStore {
                 current = legacy
             }
         }
-        if isReadOnly { return current }
         if let initial = initial {
             var deviceID = current?.deviceID
             if deviceID == nil && canImport { deviceID = try legacyDeviceID() }

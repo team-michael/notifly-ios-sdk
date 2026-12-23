@@ -242,7 +242,7 @@ final class EventLoggingEnabledTests: XCTestCase {
     }
 }
 
-private final class EventLoggingURLProtocol: URLProtocol {
+final class EventLoggingURLProtocol: URLProtocol {
     static var handleRecord: ((TrackingData) throws -> String)?
 
     override static func canInit(with request: URLRequest) -> Bool {

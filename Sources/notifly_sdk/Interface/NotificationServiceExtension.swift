@@ -87,12 +87,13 @@ import UserNotifications
                 .track(
                     eventName: TrackingConstant.Internal.pushNotificationMessageShown,
                     params: data,
-                    notiflyUserId: notiflyUserId
+                    notiflyUserId: notiflyUserId,
+                    identity: identity
                 )
         }
         else {
             Logger.error(
-                "Cannot Access to NotiflyStore. Please confirm that the app group identifier is 'group.notifly.{username}.'"
+                "No current shared identity or credentials. Skipping push_delivered."
             )
         }
 
@@ -171,19 +172,22 @@ import UserNotifications
         task.resume()
     }
 
-    func track(eventName: String, params: [String: Any]?, notiflyUserId: String?) {
+    func track(
+        eventName: String, params: [String: Any]?, notiflyUserId: String?, identity: StoredIdentity
+    ) {
         guard
             let payload = preparePayload(
                 eventName: eventName,
                 params: params,
-                notiflyUserId: notiflyUserId
+                notiflyUserId: notiflyUserId,
+                identity: identity
             )
         else {
             Logger.error("Fail to track push_delivered event.")
             return
         }
 
-        NotiflyExtensionAPI().track(payload: payload) { res in
+        NotiflyExtensionAPI(username: identity.username).track(payload: payload) { res in
             switch res {
             case .success:
                 return
@@ -193,11 +197,12 @@ import UserNotifications
         }
     }
 
-    private func preparePayload(eventName: String, params: [String: Any]?, notiflyUserId: String?)
+    private func preparePayload(
+        eventName: String, params: [String: Any]?, notiflyUserId: String?, identity: StoredIdentity
+    )
         -> TrackingRecord?
     {
-        guard let identity = try? NotiflyStore.loadIdentity(),
-            identity.projectID == projectId,
+        guard identity.projectID == projectId,
             let deviceID = identity.deviceID,
             let appVersion = AppHelper.getAppVersion()
         else {
@@ -205,7 +210,16 @@ import UserNotifications
             return nil
         }
 
-        let userID = notiflyUserId ?? getUserId(identity: identity)
+        let fallback = getUserId(identity: identity)
+        if let target = notiflyUserId, target.lowercased() != fallback.lowercased() {
+            // The host hashes a non-optional external ID. Older extension payloads
+            // use the optional representation, so accept both for this same user.
+            guard let external = identity.externalUserID,
+                UUID(name: projectId + external, namespace: TrackingConstant.HashNamespace.registeredUserID)
+                    .notiflyStyleString.lowercased() == target.lowercased()
+            else { return nil }
+        }
+        let userID = notiflyUserId ?? fallback
         let notiflyDeviceID = UUID(
             name: deviceID,
             namespace: TrackingConstant.HashNamespace.deviceID

@@ -33,6 +33,14 @@ struct SharedIdentityStore {
         return .legacy(identity)
     }
 
+    func loadPublished() throws -> StoredIdentity? {
+        guard let host = host, let record = try keychain.load(),
+            let publication = record.publication, publication.matches(host), publication.state == .ready,
+            owns(record.identity), let deviceID = record.identity.deviceID, !deviceID.isEmpty
+        else { return nil }
+        return record.identity
+    }
+
     func invalidate() throws {
         guard let host = host, let record = try keychain.load(),
             let previous = record.publication, previous.matches(host), previous.state == .ready,

@@ -143,21 +143,21 @@ final class IdentityIntegrationTests: XCTestCase {
         XCTAssertEqual(try storedIdentity(fixture.backend).externalUserID, "server-user")
     }
 
-    func testExtensionReadsLegacyAndLaterAppChangesWithoutWriting() throws {
-        let fixture = try register(isExtension: true)
-        let legacy = try NotiflyStore.loadIdentity()
-        XCTAssertEqual(legacy.deviceID, deviceID)
+    func testExtensionRejectsLegacyAndReadsNewAppPublicationWithoutWriting() throws {
+        let f = try makeMigrationHost()
+        try f.seedShared(StoredIdentity(projectID: "project", username: "org", deviceID: deviceID, externalUserID: "A"))
+        try f.register(group: true, isExtension: true)
+        let before = f.backend.writeCount
+        XCTAssertThrowsError(try NotiflyStore.loadIdentity())
         XCTAssertThrowsError(try NotiflyStore.setExternalUserID(nil))
-        XCTAssertEqual(fixture.backend.writes, 0)
-        XCTAssertNotNil(fixture.defaults.object(forKey: legacyKey("notifly_project_id")))
-
-        let loggedOut = StoredIdentity(
-            projectID: projectID, username: username, deviceID: deviceID, externalUserID: nil
-        )
-        fixture.backend.data = try JSONEncoder().encode(loggedOut)
-        XCTAssertEqual(try NotiflyStore.loadIdentity(), loggedOut)
-        XCTAssertEqual(fixture.backend.writes, 0)
-        XCTAssertNotNil(fixture.defaults.object(forKey: legacyKey("notifly_project_id")))
+        XCTAssertEqual(f.backend.writeCount, before)
+        try f.register(group: true)
+        try NotiflyStore.setExternalUserID(nil)
+        try f.register(group: true, isExtension: true)
+        let after = f.backend.writeCount
+        XCTAssertNil(try NotiflyStore.loadIdentity().externalUserID)
+        XCTAssertEqual(try NotiflyStore.loadIdentity().deviceID, deviceID)
+        XCTAssertEqual(f.backend.writeCount, after)
     }
 
     func testExtensionDoesNotGenerateIdentityBeforeHostAppRuns() throws {

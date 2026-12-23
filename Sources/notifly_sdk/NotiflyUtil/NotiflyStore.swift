@@ -53,15 +53,16 @@ final class NotiflyStore {
                 try SharedIdentityStore(
                     group: $0, projectID: projectId, username: org, keychain: keychain, host: host)
             }
-            let usesGroup = scope.sharedGroup != nil || isExtension
+            guard !isExtension || shared != nil else { throw IdentityStoreError.identityUnavailable }
+            let usesGroup = scope.sharedGroup != nil
             self.projectId = usesGroup ? projectId : "\(scope.localService).\(projectId)"
             notiflyUserDefaultsShared = usesGroup ? legacy : standard
             let local = try Keychain<StoredIdentity>(
-                service: isExtension ? "tech.notifly.identity" : scope.localService,
-                account: projectId, accessGroup: isExtension ? group : nil, keychain: keychain)
+                service: scope.localService,
+                account: projectId, accessGroup: nil, keychain: keychain)
             let store = try IdentityStore(
                 projectID: projectId, defaults: legacy, keychain: local,
-                isReadOnly: isExtension, username: org, shared: isExtension ? nil : shared,
+                isReadOnly: isExtension, username: org, shared: shared,
                 migrationDefaults: standard, legacyDeviceID: {
                     try IdentityStore.legacyDeviceID(bundleID: scope.bundleID, keychain: keychain)
                 })

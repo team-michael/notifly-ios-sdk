@@ -25,6 +25,11 @@ enum APIError: Error {
 class NotiflyExtensionAPI {
 
     private var authToken: String?
+    private let username: String?
+
+    init(username: String?) {
+        self.username = username
+    }
 
     private func cleanAuth() {
         authToken = nil
@@ -85,7 +90,7 @@ class NotiflyExtensionAPI {
     }
 
     private func authorize(completion: @escaping (Result<String, Error>) -> Void) {
-        guard let username = NotiflyStore.username,
+        guard let username = username,
             let password = NotiflyStore.password
         else {
             Logger.error("ExtensionAPI: Fail to Authorize - username and password error")
