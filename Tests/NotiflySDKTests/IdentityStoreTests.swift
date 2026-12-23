@@ -144,9 +144,7 @@ final class IdentityStoreTests: XCTestCase {
     func testConflictingKeychainAndLegacyValuesArePreserved() throws {
         let fixture = try makeFixture(stored: identity)
         fixture.defaults.set("different-device", forKey: "project_notifly_deviceId")
-        XCTAssertThrowsError(try fixture.store.load()) { error in
-            XCTAssertEqual(error as? IdentityStoreError, .conflictingIdentity)
-        }
+        XCTAssertEqual(try fixture.store.load(), identity)
         XCTAssertEqual(try fixture.keychain.load(), identity)
         XCTAssertEqual(fixture.defaults.string(forKey: "project_notifly_deviceId"), "different-device")
         XCTAssertNotNil(fixture.defaults.object(forKey: "project_notifly_project_id"))
@@ -218,6 +216,106 @@ final class IdentityStoreTests: XCTestCase {
         }
         XCTAssertEqual(fixture.backend.writes, 1)
         XCTAssertEqual(try fixture.keychain.load(), identity)
+    }
+
+
+    private func migrationSetup() throws -> MigrationFixture {
+        let fixture = try MigrationFixture()
+        addTeardownBlock { fixture.clear() }
+        return fixture
+    }
+
+    func testImportsUnversionedSharedRecordOnce() throws {
+        let f = try migrationSetup()
+        try f.seedShared(identity)
+        f.legacy.set("project", forKey: "project_notifly_project_id")
+        f.legacy.set("stale", forKey: "project_notifly_external_user_id")
+        XCTAssertEqual(try f.open().load(orCreate: f.initial), identity)
+        XCTAssertEqual(try f.local.load(), identity)
+        XCTAssertEqual(try f.open(group: false).load(orCreate: f.initial), identity)
+        XCTAssertEqual(f.legacy.string(forKey: "project_notifly_external_user_id"), "stale")
+    }
+
+    func testSkippedUpgradeStartsAnonymous() throws {
+        let f = try migrationSetup()
+        try f.seedShared(identity)
+        let skipped = try f.open(group: false).load(orCreate: f.initial)
+        XCTAssertEqual(skipped, f.initial)
+        XCTAssertFalse(f.backend.readGroups.contains("group.notifly.org"))
+        XCTAssertEqual(try f.open().load(orCreate: f.initial), f.initial)
+    }
+
+    func testNoImportAfterLocalLogout() throws {
+        let f = try migrationSetup()
+        try f.seedShared(identity)
+        let app = try f.open()
+        _ = try app.load(orCreate: f.initial)
+        try app.setExternalUserID(nil)
+        try f.seedShared(identity)
+        XCTAssertNil(try f.open().load(orCreate: f.initial).externalUserID)
+        try f.local.delete()
+        XCTAssertNil(try f.open().load(orCreate: f.initial).externalUserID)
+    }
+
+    func testInterruptedMigrationResumesWithoutChangingIDs() throws {
+        let f = try migrationSetup()
+        try f.seedShared(identity)
+        f.backend.afterWrite = { [weak f] group in
+            if group == "TEAM.app" { f?.backend.readErrors[group] = errSecInteractionNotAllowed }
+        }
+        XCTAssertThrowsError(try f.open().load(orCreate: f.initial))
+        XCTAssertEqual(try f.shared.load(), identity)
+        f.backend.readErrors.removeAll()
+        f.backend.afterWrite = nil
+        XCTAssertEqual(try f.open().load(orCreate: f.initial), identity)
+    }
+
+    func testFirstSharedReadErrorDoesNotOverwriteExistingUser() throws {
+        let f = try migrationSetup()
+        try f.seedShared(identity)
+        f.backend.readErrors["group.notifly.org"] = errSecInteractionNotAllowed
+        XCTAssertThrowsError(try f.open().load(orCreate: f.initial))
+        XCTAssertNil(try f.local.load())
+        f.backend.readErrors.removeAll()
+        XCTAssertEqual(try f.open().load(orCreate: f.initial), identity)
+    }
+
+    func testNamedSuiteAndStandardMigrateOnlyMatchingDomain() throws {
+        for named in [true, false] {
+            let f = try migrationSetup()
+            let source = named ? f.legacy : f.standard
+            for (key, value) in legacyValues { source.set(value, forKey: key) }
+            XCTAssertEqual(try f.open(group: false).load(orCreate: f.initial), identity)
+            XCTAssertNil(source.string(forKey: "project_notifly_external_user_id"))
+        }
+    }
+
+    func testConflictingLegacyDomainsRemainUntouched() throws {
+        let f = try migrationSetup()
+        for (key, value) in legacyValues {
+            f.legacy.set(value, forKey: key)
+            f.standard.set(value, forKey: key)
+        }
+        f.standard.set("other", forKey: "project_notifly_external_user_id")
+        XCTAssertThrowsError(try f.open().load(orCreate: f.initial))
+        XCTAssertNil(try f.local.load())
+        assertLegacyPreserved(f.legacy)
+        XCTAssertEqual(f.standard.string(forKey: "project_notifly_external_user_id"), "other")
+    }
+
+    func testLegacyDeviceOnlyItemIsReadWithoutModification() throws {
+        let f = try migrationSetup()
+        let key = ScopedKeychainStub.Item(group: "TEAM.app", service: "", account: "app.notiflyUniqueDeviceId")
+        f.backend.items[key] = Data("original-Device-한글".utf8)
+        XCTAssertEqual(try f.open(group: false).load(orCreate: f.initial).deviceID, "original-Device-한글")
+        XCTAssertEqual(f.backend.items[key], Data("original-Device-한글".utf8))
+    }
+
+    func testPublishedSnapshotNeverSeedsNewLocalIdentity() throws {
+        let f = try migrationSetup()
+        f.backend.items[.init(group: "group.notifly.org", service: "tech.notifly.identity", account: "project")] =
+            Data(#"{"projectId":"project","username":"org","deviceId":"old","externalUserId":"A","publication":{}}"#.utf8)
+        XCTAssertEqual(try f.open().load(orCreate: f.initial), f.initial)
     }
 
     private var legacyValues: [String: String] {
@@ -308,5 +406,43 @@ final class IdentityTestKeychain: KeychainProcessing {
         afterWrite = nil
         callback?()
         return errSecSuccess
+    }
+}
+
+final class MigrationFixture {
+    let backend = ScopedKeychainStub()
+    let initial = StoredIdentity(projectID: "project", username: "org", deviceID: "new-device", externalUserID: nil)
+    let name = UUID().uuidString
+    let legacy: UserDefaults
+    let standard: UserDefaults
+    let local: Keychain<StoredIdentity>
+    let shared: Keychain<StoredIdentity>
+
+    init() throws {
+        legacy = try XCTUnwrap(UserDefaults(suiteName: name + ".legacy"))
+        standard = try XCTUnwrap(UserDefaults(suiteName: name + ".standard"))
+        local = try Keychain(service: "tech.notifly.identity.local.v1.app.org", account: "project",
+                             accessGroup: nil, keychain: backend)
+        shared = try Keychain(service: "tech.notifly.identity", account: "project",
+                              accessGroup: "group.notifly.org", keychain: backend)
+    }
+
+    func seedShared(_ value: StoredIdentity) throws {
+        try shared.save(value)
+    }
+
+    func open(group: Bool = true) throws -> IdentityStore {
+        let source = try group ? SharedIdentityStore(
+            group: "group.notifly.org", projectID: "project", username: "org", keychain: backend) : nil
+        return try IdentityStore(
+            projectID: "project", defaults: legacy, keychain: local, username: "org", shared: source,
+            migrationDefaults: standard, legacyDeviceID: { [backend] in
+                try IdentityStore.legacyDeviceID(bundleID: "app", keychain: backend)
+            })
+    }
+
+    func clear() {
+        legacy.removePersistentDomain(forName: name + ".legacy")
+        standard.removePersistentDomain(forName: name + ".standard")
     }
 }

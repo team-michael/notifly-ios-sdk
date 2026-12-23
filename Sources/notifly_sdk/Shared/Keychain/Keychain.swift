@@ -12,6 +12,8 @@ struct Keychain<Value: Codable> {
     private let accessGroup: String?
     private let keychain: KeychainProcessing
 
+    var adoptionKey: String { "\(service).\(account).adopted" }
+
     /// A nil group uses the default group on add and resolves the exact group before any mutation.
     init(
         service: String,
