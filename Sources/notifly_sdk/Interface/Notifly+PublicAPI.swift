@@ -23,8 +23,10 @@ import UIKit
     ///   - projectId: The Notifly project identifier associated with the application.
     ///   - username: The SDK authentication username. It also selects the shared
     ///     preferences suite named `group.notifly.<username>` for the app and extension.
-    /// - Important: The host app and notification service extension must use matching
-    ///   project and App Group settings to share notification-related SDK state.
+    /// - Important: The host app stores identity in its default Keychain. Keep existing
+    ///   App Group access through the first successful migration on each device.
+    ///   Delivery tracking in the notification service extension requires matching
+    ///   App Group and project settings and a snapshot from the current app build.
     ///
     /// ```swift
     /// Notifly.initialize(

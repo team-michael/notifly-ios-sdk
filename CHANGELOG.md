@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- The host app now persists identifiers in its default Keychain with or without App Groups. The first successful load migrates accessible identities from older releases. Keep the existing group configuration through that launch on each device.
+- Notification delivery tracking requires a current shared snapshot from the same app build and a matching recipient. Missing or stale snapshots no longer supply identities to the host app. Notification content and attachment processing continue independently.
+
 ## [2.13.0] - 2026-12-18
 
 ### Added

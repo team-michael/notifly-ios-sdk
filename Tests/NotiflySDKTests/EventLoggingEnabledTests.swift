@@ -1,4 +1,5 @@
 import Combine
+import Security
 import XCTest
 @testable import notifly_sdk
 
@@ -168,7 +169,40 @@ final class EventLoggingEnabledTests: XCTestCase {
         XCTAssertEqual(Set(uploads.filter { $0.name == "expired" }.map(\.id)).count, 1)
     }
 
-    private func setupSDK() throws -> Notifly {
+
+    func testCoreEventsWithNoAppGroup() throws {
+        let backend = ScopedKeychainStub()
+        backend.readErrors["group.notifly.sdk-user"] = errSecMissingEntitlement
+        backend.writeErrors["group.notifly.sdk-user"] = errSecMissingEntitlement
+        let sdk = try setupSDK(keychain: backend)
+        sdk.invalidateSSE()
+        var syncURL: URL?
+        EventLoggingURLProtocol.handleSync = { syncURL = $0 }
+        defer { EventLoggingURLProtocol.handleSync = nil }
+        Notifly.setUserId(userId: "B")
+        drainWorker()
+        let userID = try XCTUnwrap(Notifly.getNotiflyUserId())
+        XCTAssertEqual(sdk.userManager.externalUserID, "B")
+        let deviceID = try XCTUnwrap(AppHelper.getNotiflyDeviceID())
+        XCTAssertEqual(syncURL?.lastPathComponent, userID)
+        XCTAssertTrue(syncURL?.query?.contains("deviceId=\(deviceID)") == true)
+        uploads.removeAll()
+        internalNames.removeAll()
+        customNames.removeAll()
+        sdk.notificationsManager.registerFCMToken(token: "test-fcm")
+        Notifly.trackEvent(eventName: "custom_test")
+        sdk.trackingManager.trackPushClickInternalEvent(pushData: ["campaign_id": "test"], clickStatus: "clicked")
+        sdk.trackingManager.trackInternalEvent(eventName: "session_start", eventParams: nil)
+        Notifly.setUserProperties(userProperties: ["tier": "gold"])
+        drainWorker()
+        XCTAssertEqual(uploads.map(\.name).sorted(), [
+            "custom_test", "push_click", "session_start", "set_device_properties", "set_user_properties"
+        ])
+        XCTAssertTrue(uploads.allSatisfy { $0.external_user_id == "B" && $0.notifly_user_id == userID })
+        XCTAssertEqual(uploads.first { $0.name == "set_device_properties" }?.device_token, "test-fcm")
+    }
+
+    private func setupSDK(keychain: KeychainProcessing = IdentityTestKeychain()) throws -> Notifly {
         let suite = "tech.notifly.event-logging-tests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
@@ -177,7 +211,7 @@ final class EventLoggingEnabledTests: XCTestCase {
             projectId: project,
             org: "sdk-user",
             defaults: defaults,
-            keychain: IdentityTestKeychain(),
+            keychain: keychain,
             newDeviceID: "test-device",
             scope: try IdentityStorageScope(bundleID: "test.app", projectID: project, username: "sdk-user") { _ in nil }
         )
@@ -243,6 +277,7 @@ final class EventLoggingEnabledTests: XCTestCase {
 }
 
 final class EventLoggingURLProtocol: URLProtocol {
+    static var handleSync: ((URL) -> Void)?
     static var handleRecord: ((TrackingData) throws -> String)?
 
     override static func canInit(with request: URLRequest) -> Bool {
@@ -271,6 +306,7 @@ final class EventLoggingURLProtocol: URLProtocol {
                     body = try XCTUnwrap(Self.handleRecord)(record)
                 default:
                     XCTAssertTrue(url.path.hasPrefix("/user-state/"))
+                    Self.handleSync?(url)
                     body = "{}"
                 }
                 let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
