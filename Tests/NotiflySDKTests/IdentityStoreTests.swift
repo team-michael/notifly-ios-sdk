@@ -430,7 +430,8 @@ final class IdentityStoreTests: XCTestCase {
                     _ = try NotiflyStore.loadIdentity()
                     let other = try SharedIdentityStore(
                         group: "group.notifly.org", projectID: "project", username: "org", keychain: f.backend,
-                        host: IdentityHost(bundleID: "other.host", version: "1.0", build: "1"))
+                        host: IdentityHost(bundleID: "other.host", version: "1.0", build: "1"),
+                        containerURL: f.container)
                     otherWasReady = try other.loadPublished() != nil
                 } catch { XCTFail("Host must remain usable: \(error)") }
             }
@@ -539,12 +540,14 @@ final class MigrationFixture {
     let backend = ScopedKeychainStub()
     let initial = StoredIdentity(projectID: "project", username: "org", deviceID: "new-device", externalUserID: nil)
     let name = UUID().uuidString
+    let container = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let legacy: UserDefaults
     let standard: UserDefaults
     let local: Keychain<StoredIdentity>
     let shared: Keychain<StoredIdentity>
 
     init() throws {
+        try FileManager.default.createDirectory(at: container, withIntermediateDirectories: false)
         legacy = try XCTUnwrap(UserDefaults(suiteName: name + ".legacy"))
         standard = try XCTUnwrap(UserDefaults(suiteName: name + ".standard"))
         local = try Keychain(service: "tech.notifly.identity.local.v1.app.org", account: "project",
@@ -573,7 +576,7 @@ final class MigrationFixture {
         isExtension: Bool = false
     ) throws {
         let scope = try IdentityStorageScope(bundleID: bundle, projectID: "project", username: "org") { _ in
-            group ? FileManager.default.temporaryDirectory : nil
+            group ? self.container : nil
         }
         NotiflyStore.register(
             projectId: "project", org: "org", isExtension: isExtension, defaults: legacy,
@@ -582,6 +585,7 @@ final class MigrationFixture {
     }
 
     func clear() {
+        try? FileManager.default.removeItem(at: container)
         legacy.removePersistentDomain(forName: name + ".legacy")
         standard.removePersistentDomain(forName: name + ".standard")
     }

@@ -36,16 +36,39 @@ struct SharedIdentityStore {
         return .legacy(identity)
     }
 
+    // When Keychain rejects both writes, a previous .ready record may still be readable.
+    // The group container carries only an empty, app- and project-specific retry marker.
+    private var pendingMarker: URL? {
+        guard let host = host,
+            let key = "\(host.bundleID):\(projectID)".addingPercentEncoding(withAllowedCharacters: .alphanumerics)
+        else { return nil }
+        return containerURL?.appendingPathComponent(".notifly-pending-" + key)
+    }
+
+    private var publicationAllowed: Bool {
+        guard let path = pendingMarker?.path else { return false }
+        return access(path, F_OK) != 0 && errno == ENOENT
+    }
+
     func loadPublished() throws -> StoredIdentity? {
-        guard let host = host, let record = try keychain.load(),
+        guard let host = host, publicationAllowed, let record = try keychain.load(),
             let publication = record.publication, publication.matches(host), publication.state == .ready,
             let identity = record.identity, owns(identity), let deviceID = identity.deviceID,
-            !deviceID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            !deviceID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, publicationAllowed
         else { return nil }
         return identity
     }
 
     func invalidate() throws {
+        do {
+            try invalidateKeychainRecord()
+        } catch {
+            guard let marker = pendingMarker else { throw error }
+            try Data().write(to: marker, options: .atomic)
+        }
+    }
+
+    private func invalidateKeychainRecord() throws {
         guard let host = host, let record = try keychain.load(),
             let previous = record.publication, previous.matches(host), previous.state == .ready,
             let identity = record.identity, owns(identity)
@@ -64,7 +87,8 @@ struct SharedIdentityStore {
         defer { close(fd) }
         guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw IdentityStoreError.identityUnavailable }
         let next = SharedIdentityRecord(identity: identity, host: host, state: .ready)
-        if let existing = try keychain.load() {
+        let existing = try keychain.load()
+        if let existing = existing {
             guard let previousIdentity = existing.identity, owns(previousIdentity) else {
                 throw IdentityStoreError.conflictingIdentity
             }
@@ -72,10 +96,13 @@ struct SharedIdentityStore {
                 guard let previous = existing.publication, previous.schema == 1,
                     previous.hostBundleID == host.bundleID
                 else { throw IdentityStoreError.conflictingIdentity }
-                if existing == next { return }
             }
         }
-        try keychain.save(next)
+        if existing != next { try keychain.save(next) }
+        // A retry can find the correct record already present, e.g. after a failed local change.
+        if let marker = pendingMarker, unlink(marker.path) != 0 && errno != ENOENT {
+            throw IdentityStoreError.identityUnavailable
+        }
     }
 
     private func owns(_ identity: StoredIdentity) -> Bool {

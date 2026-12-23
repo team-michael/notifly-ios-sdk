@@ -66,6 +66,52 @@ final class NotificationIdentityTests: XCTestCase {
         try receive(tracks: false)
     }
 
+    func testFailedInvalidationAndPublicationCannotTrackPreviousUser() throws {
+        fixture.backend.writeErrors["group.notifly.org"] = errSecInteractionNotAllowed
+        try NotiflyStore.setExternalUserID("A")
+        XCTAssertEqual(try fixture.local.load()?.externalUserID, "A")
+        XCTAssertEqual(try fixture.shared.load()?.externalUserID, "B")
+
+        fixture.backend.writeErrors.removeAll()
+        try fixture.register(group: true, isExtension: true)
+        try receive(user: "7111a1723db95d2dae29057423f39ed1", tracks: false)
+        try receive(tracks: false)
+
+        try fixture.register(group: true)
+        XCTAssertEqual(try NotiflyStore.loadIdentity().externalUserID, "A")
+        try fixture.register(group: true, isExtension: true)
+        try receive(user: "4c92bbe31a2559cc9220e8668ed66ceb", tracks: true)
+        XCTAssertEqual(records.map(\.external_user_id), ["A"])
+    }
+
+    func testSharedReadFailureDuringLogoutBlocksStaleDeliveryAfterUnlock() throws {
+        fixture.backend.readErrors["group.notifly.org"] = errSecInteractionNotAllowed
+        try NotiflyStore.setExternalUserID(nil)
+        XCTAssertNil(try XCTUnwrap(fixture.local.load()).externalUserID)
+        fixture.backend.readErrors.removeAll()
+
+        try fixture.register(group: true, isExtension: true)
+        XCTAssertThrowsError(try NotiflyStore.loadIdentity())
+        try receive(tracks: false)
+        try fixture.register(group: true)
+        XCTAssertNil(try NotiflyStore.loadIdentity().externalUserID)
+        try fixture.register(group: true, isExtension: true)
+        XCTAssertNil(try NotiflyStore.loadIdentity().externalUserID)
+    }
+
+    func testFailedLocalAndSharedChangeCanRepublishUnchangedUser() throws {
+        fixture.backend.writeErrors = [
+            "group.notifly.org": errSecInteractionNotAllowed,
+            "TEAM.app": errSecInteractionNotAllowed
+        ]
+        XCTAssertThrowsError(try NotiflyStore.setExternalUserID("A"))
+        fixture.backend.writeErrors.removeAll()
+        try fixture.register(group: true)
+        XCTAssertEqual(try NotiflyStore.loadIdentity().externalUserID, "B")
+        try fixture.register(group: true, isExtension: true)
+        XCTAssertEqual(try NotiflyStore.loadIdentity().externalUserID, "B")
+    }
+
     func testLockedSharedStorageAndMissingCredentialsSkipTracking() throws {
         try fixture.register(group: true, isExtension: true)
         fixture.backend.readErrors["group.notifly.org"] = errSecInteractionNotAllowed

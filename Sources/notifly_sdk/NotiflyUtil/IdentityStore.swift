@@ -86,7 +86,11 @@ final class IdentityStore {
             externalUserID: value
         )
         if identity != current {
-            try? shared?.invalidate()
+            do {
+                try shared?.invalidate()
+            } catch {
+                Logger.error("Failed to invalidate the notification identity in both shared stores.")
+            }
             do {
                 try keychain.save(identity)
             } catch {
