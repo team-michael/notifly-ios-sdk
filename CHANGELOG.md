@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The host app now persists identifiers in its default Keychain with or without App Groups. The first successful load migrates accessible identities from older releases. Keep the existing group configuration through that launch on each device.
 - Notification delivery tracking requires a current shared snapshot from the same app build and a matching recipient. Missing or stale snapshots no longer supply identities to the host app. Notification content and attachment processing continue independently.
 
+### Fixed
+
+- Reuse the app’s legacy device Keychain item when migration finds no newer device ID. This preserves the anonymous ID for the same project. Adding an App Group can still make a legacy external user ID unavailable.
+- Skip delivery tracking when a failed shared Keychain invalidation leaves an older account visible and the app has marked the snapshot as pending in the group container. Retry publication with the current local identity.
+
 ## [2.13.0] - 2026-12-18
 
 ### Added

@@ -25,6 +25,8 @@ import UIKit
     ///     preferences suite named `group.notifly.<username>` for the app and extension.
     /// - Important: The host app stores identity in its default Keychain. Keep existing
     ///   App Group access through the first successful migration on each device.
+    ///   A legacy device ID can preserve the anonymous ID for the same project.
+    ///   If adding a group hides a legacy external user ID, the SDK starts anonymously.
     ///   Delivery tracking in the notification service extension requires matching
     ///   App Group and project settings and a snapshot from the current app build.
     ///

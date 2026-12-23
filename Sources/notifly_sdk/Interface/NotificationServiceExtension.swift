@@ -39,8 +39,9 @@ import UserNotifications
     ///
     /// Non-Notifly payloads are returned unchanged when a mutable copy is available.
     /// For a Notifly push, delivery tracking is attempted independently of attachment
-    /// processing. Missing or invalid attachment data returns the available content;
-    /// a supported attachment is downloaded asynchronously before calling the handler.
+    /// processing. A pending identity update suppresses tracking until the host republishes.
+    /// Missing or invalid attachment data returns the available content.
+    /// A supported attachment is downloaded asynchronously before calling the handler.
     ///
     /// - Parameters:
     ///   - request: The notification request supplied to the service extension by iOS.
