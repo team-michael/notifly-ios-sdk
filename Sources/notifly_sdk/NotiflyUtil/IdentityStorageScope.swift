@@ -6,6 +6,7 @@ struct IdentityStorageScope {
     let localService: String
     let account: String
     let sharedGroup: String?
+    let sharedContainer: URL?
 
     init(
         bundleID: String, projectID: String, username: String,
@@ -19,7 +20,8 @@ struct IdentityStorageScope {
         localService = "tech.notifly.identity.local.v1.\(bundleID).\(organization)"
         account = projectID
         let group = "group.notifly.\(username)"
-        sharedGroup = containerURL(group) == nil ? nil : group
+        sharedContainer = containerURL(group)
+        sharedGroup = sharedContainer == nil ? nil : group
     }
 }
 

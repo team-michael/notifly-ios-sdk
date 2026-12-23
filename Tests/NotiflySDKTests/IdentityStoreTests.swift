@@ -314,6 +314,55 @@ final class IdentityStoreTests: XCTestCase {
         XCTAssertEqual(try f.open().load(orCreate: f.initial), f.initial)
     }
 
+
+    func testBlankDeviceCannotBeAdoptedOrPublished() throws {
+        for device in ["", " \t\n"] {
+            let f = try migrationSetup()
+            let invalid = StoredIdentity(projectID: "project", username: "org", deviceID: device, externalUserID: "A")
+            try f.seedShared(invalid)
+            XCTAssertThrowsError(try f.open().load(orCreate: f.initial))
+            XCTAssertNil(try f.local.load())
+            XCTAssertEqual(try f.shared.load(), invalid)
+            try f.local.save(invalid)
+            XCTAssertThrowsError(try f.open().load(orCreate: f.initial))
+        }
+    }
+
+    func testFutureSnapshotWithoutLegacyFieldsIsPreserved() throws {
+        let f = try migrationSetup()
+        let item = ScopedKeychainStub.Item(group: "group.notifly.org", service: "tech.notifly.identity", account: "project")
+        let data = Data(#"{"publication":{"schema":2},"identity":{"externalUserId":"A"}}"#.utf8)
+        f.backend.items[item] = data
+        try f.register(group: true)
+        XCTAssertEqual(try NotiflyStore.loadIdentity(), f.initial)
+        XCTAssertEqual(f.backend.items[item], data)
+        try f.register(group: true, isExtension: true)
+        XCTAssertThrowsError(try NotiflyStore.loadIdentity())
+    }
+
+    func testTwoAppsCannotBothClaimTheSameSnapshotDuringPublication() throws {
+        for legacy in [false, true] {
+            let f = try migrationSetup()
+            if legacy { try f.seedShared(identity) }
+            try f.register(group: true)
+            var otherWasReady = false
+            f.backend.beforeSharedUpdate = {
+                do {
+                    try f.register(group: true, bundle: "other.host")
+                    _ = try NotiflyStore.loadIdentity()
+                    let other = try SharedIdentityStore(
+                        group: "group.notifly.org", projectID: "project", username: "org", keychain: f.backend,
+                        host: IdentityHost(bundleID: "other.host", version: "1.0", build: "1"))
+                    otherWasReady = try other.loadPublished() != nil
+                } catch { XCTFail("Host must remain usable: \(error)") }
+            }
+            _ = try NotiflyStore.loadIdentity()
+            XCTAssertFalse(otherWasReady)
+            try f.register(group: true, isExtension: true)
+            XCTAssertNotNil(try NotiflyStore.loadIdentity())
+        }
+    }
+
     private var legacyValues: [String: String] {
         [
             "project_notifly_project_id": "project",
@@ -446,7 +495,7 @@ final class MigrationFixture {
         isExtension: Bool = false
     ) throws {
         let scope = try IdentityStorageScope(bundleID: bundle, projectID: "project", username: "org") { _ in
-            group ? URL(fileURLWithPath: "/test") : nil
+            group ? FileManager.default.temporaryDirectory : nil
         }
         NotiflyStore.register(
             projectId: "project", org: "org", isExtension: isExtension, defaults: legacy,

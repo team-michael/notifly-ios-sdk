@@ -69,12 +69,13 @@ import UserNotifications
             return
         }
 
-        if let identity = try? NotiflyStore.loadIdentity(),
+        let recipient = bestAttemptContent.userInfo["notifly_user_id"]
+        if recipient == nil || recipient is String,
+            let identity = try? NotiflyStore.loadIdentity(),
             identity.username != nil,
             NotiflyStore.password != nil
         {
             let gcmMessageId = bestAttemptContent.userInfo["gcm.message_id"] as? String
-            let notiflyUserId = bestAttemptContent.userInfo["notifly_user_id"] as? String
             let data =
                 [
                     "type": "message_event",
@@ -87,7 +88,7 @@ import UserNotifications
                 .track(
                     eventName: TrackingConstant.Internal.pushNotificationMessageShown,
                     params: data,
-                    notiflyUserId: notiflyUserId,
+                    notiflyUserId: recipient as? String,
                     identity: identity
                 )
         }

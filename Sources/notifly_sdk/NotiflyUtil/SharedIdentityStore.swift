@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// The app can adopt a pre-migration record once. A publication is never an import source.
@@ -12,11 +13,14 @@ struct SharedIdentityStore {
     private let projectID: String
     private let username: String
     private let host: IdentityHost?
+    private let containerURL: URL?
 
     init(
-        group: String, projectID: String, username: String, keychain: KeychainProcessing, host: IdentityHost? = nil
+        group: String, projectID: String, username: String, keychain: KeychainProcessing,
+        host: IdentityHost? = nil, containerURL: URL? = nil
     ) throws {
         self.host = host
+        self.containerURL = containerURL
         self.projectID = projectID
         self.username = username
         self.keychain = try Keychain(
@@ -26,8 +30,7 @@ struct SharedIdentityStore {
     func readForMigration() throws -> MigrationSource {
         guard let record = try keychain.load() else { return .missing }
         if record.isPublished { return .published }
-        let identity = record.identity
-        guard identity.projectID == projectID, identity.username == username else {
+        guard let identity = record.identity, owns(identity) else {
             throw IdentityStoreError.conflictingIdentity
         }
         return .legacy(identity)
@@ -36,24 +39,35 @@ struct SharedIdentityStore {
     func loadPublished() throws -> StoredIdentity? {
         guard let host = host, let record = try keychain.load(),
             let publication = record.publication, publication.matches(host), publication.state == .ready,
-            owns(record.identity), let deviceID = record.identity.deviceID, !deviceID.isEmpty
+            let identity = record.identity, owns(identity), let deviceID = identity.deviceID,
+            !deviceID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return nil }
-        return record.identity
+        return identity
     }
 
     func invalidate() throws {
         guard let host = host, let record = try keychain.load(),
             let previous = record.publication, previous.matches(host), previous.state == .ready,
-            owns(record.identity)
+            let identity = record.identity, owns(identity)
         else { return }
-        try keychain.save(SharedIdentityRecord(identity: record.identity, host: host, state: .pending))
+        try keychain.save(SharedIdentityRecord(identity: identity, host: host, state: .pending))
     }
 
     func publish(_ identity: StoredIdentity) throws {
         guard let host = host, owns(identity), identity.deviceID != nil else { return }
+        // Serialize the ownership check and the Keychain upsert across apps, including
+        // first publication over a legacy record. Never wait on a suspended host.
+        guard let directory = containerURL else { throw IdentityStoreError.identityUnavailable }
+        let path = directory.appendingPathComponent(".notifly-identity.lock").path
+        let fd = open(path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, S_IRUSR | S_IWUSR)
+        guard fd >= 0 else { throw IdentityStoreError.identityUnavailable }
+        defer { close(fd) }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw IdentityStoreError.identityUnavailable }
         let next = SharedIdentityRecord(identity: identity, host: host, state: .ready)
         if let existing = try keychain.load() {
-            guard owns(existing.identity) else { throw IdentityStoreError.conflictingIdentity }
+            guard let previousIdentity = existing.identity, owns(previousIdentity) else {
+                throw IdentityStoreError.conflictingIdentity
+            }
             if existing.isPublished {
                 guard let previous = existing.publication, previous.schema == 1,
                     previous.hostBundleID == host.bundleID
@@ -84,7 +98,7 @@ private struct SharedIdentityRecord: Codable, Equatable {
         }
     }
 
-    let identity: StoredIdentity
+    let identity: StoredIdentity?
     let isPublished: Bool
     let publication: Publication?
     private enum Keys: String, CodingKey { case publication }
@@ -97,14 +111,19 @@ private struct SharedIdentityRecord: Codable, Equatable {
     }
 
     init(from decoder: Decoder) throws {
-        identity = try StoredIdentity(from: decoder)
         let container = try decoder.container(keyedBy: Keys.self)
         // Unknown publication schemas must never be mistaken for legacy identities.
         isPublished = container.contains(.publication)
         publication = try? container.decode(Publication.self, forKey: .publication)
+        if isPublished && publication?.schema != 1 {
+            identity = nil
+        } else {
+            identity = try StoredIdentity(from: decoder)
+        }
     }
 
     func encode(to encoder: Encoder) throws {
+        guard let identity = identity else { throw IdentityStoreError.invalidLegacyValue }
         try identity.encode(to: encoder)
         var container = encoder.container(keyedBy: Keys.self)
         try container.encodeIfPresent(publication, forKey: .publication)

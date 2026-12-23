@@ -186,6 +186,19 @@ final class EventLoggingEnabledTests: XCTestCase {
         let deviceID = try XCTUnwrap(AppHelper.getNotiflyDeviceID())
         XCTAssertEqual(syncURL?.lastPathComponent, userID)
         XCTAssertTrue(syncURL?.query?.contains("deviceId=\(deviceID)") == true)
+        let stream = ProviderBuilder()
+        stream.enqueueOpen()
+        let opened = expectation(description: "SSE uses the migrated identity")
+        let client = SSEClient(
+            projectId: sdk.projectId, notiflyUserId: userID, deviceId: deviceID,
+            tokenProvider: { "test-token" }, streamLineProvider: stream.makeProvider())
+        client.onState = { if $0 == .open { opened.fulfill() } }
+        client.connect()
+        wait(for: [opened], timeout: 3)
+        client.disconnect()
+        let request = try XCTUnwrap(stream.capturedRequestsSnapshot.first?.url)
+        XCTAssertTrue(request.path.hasSuffix("/users/\(userID)/streams"))
+        XCTAssertEqual(request.query, "deviceId=\(deviceID)")
         uploads.removeAll()
         internalNames.removeAll()
         customNames.removeAll()

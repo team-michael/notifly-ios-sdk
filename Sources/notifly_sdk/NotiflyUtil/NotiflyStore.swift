@@ -51,7 +51,8 @@ final class NotiflyStore {
                 projectID: projectId, username: org)
             let shared = try scope.sharedGroup.map {
                 try SharedIdentityStore(
-                    group: $0, projectID: projectId, username: org, keychain: keychain, host: host)
+                    group: $0, projectID: projectId, username: org, keychain: keychain, host: host,
+                    containerURL: scope.sharedContainer)
             }
             guard !isExtension || shared != nil else { throw IdentityStoreError.identityUnavailable }
             let usesGroup = scope.sharedGroup != nil

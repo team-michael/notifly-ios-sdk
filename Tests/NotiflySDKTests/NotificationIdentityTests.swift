@@ -41,6 +41,12 @@ final class NotificationIdentityTests: XCTestCase {
         try receive(user: "4c92bbe31a2559cc9220e8668ed66ceb", tracks: false)
     }
 
+    func testMalformedRecipientCannotFallBackToCurrentUser() throws {
+        try fixture.register(group: true, isExtension: true)
+        try receive(user: 123, tracks: false)
+        try receive(user: NSNull(), tracks: false)
+    }
+
     func testOldBuildAndForeignHostCannotTrack() throws {
         try fixture.register(group: true, build: "2", isExtension: true)
         try receive(tracks: false)
@@ -69,7 +75,7 @@ final class NotificationIdentityTests: XCTestCase {
         try receive(tracks: false)
     }
 
-    private func receive(user: String? = nil, tracks: Bool) throws {
+    private func receive(user: Any? = nil, tracks: Bool) throws {
         let writes = fixture.backend.writeCount
         let tracking = expectation(description: "delivery request")
         tracking.isInverted = !tracks
@@ -95,8 +101,12 @@ final class NotificationIdentityTests: XCTestCase {
             XCTAssertEqual(result.attachments.count, 1)
             returned.fulfill()
         }
-        wait(for: [returned], timeout: 2)
-        wait(for: [tracking], timeout: tracks ? 2 : 0.15)
+        if tracks {
+            wait(for: [returned, tracking], timeout: 8)
+        } else {
+            wait(for: [returned], timeout: 3)
+            wait(for: [tracking], timeout: 0.15)
+        }
         if !tracks { XCTAssertTrue(records.isEmpty) }
         XCTAssertEqual(fixture.backend.writeCount, writes)
     }

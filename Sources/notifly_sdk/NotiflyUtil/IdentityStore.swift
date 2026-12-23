@@ -179,6 +179,7 @@ final class IdentityStore {
             }
         }
         guard let identity = current else { return nil }
+        try validate(identity)
         if identity != stored { try writeAndVerify(identity) }
         if !adopted {
             // Once local state exists, obsolete defaults must never override it or block its use.
@@ -228,6 +229,9 @@ final class IdentityStore {
     }
 
     private func validate(_ identity: StoredIdentity) throws {
+        if let deviceID = identity.deviceID, deviceID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            throw IdentityStoreError.invalidLegacyValue
+        }
         guard identity.projectID == projectID,
             username == nil || identity.username == nil || identity.username == username
         else {

@@ -15,6 +15,7 @@ final class ScopedKeychainStub: KeychainProcessing {
     var items: [Item: Data] = [:]
     var readErrors: [String: OSStatus] = [:]
     var writeErrors: [String: OSStatus] = [:]
+    var beforeSharedUpdate: (() -> Void)?
     var afterWrite: ((String) -> Void)?
     var readGroups: [String] = []
     var writeCount = 0
@@ -52,6 +53,10 @@ final class ScopedKeychainStub: KeychainProcessing {
     func update(_ query: [String: Any], attributes: [String: Any]) -> OSStatus {
         XCTAssertNotNil(query[kSecAttrAccessGroup as String])
         let key = item(query)
+        if key.group == "group.notifly.org", let interleaved = beforeSharedUpdate {
+            beforeSharedUpdate = nil
+            interleaved()
+        }
         guard items[key] != nil else { return errSecItemNotFound }
         return write(key, attributes)
     }
