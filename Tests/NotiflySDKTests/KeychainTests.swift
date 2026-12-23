@@ -163,6 +163,54 @@ final class KeychainTests: XCTestCase {
         XCTAssertTrue(backend.operations.isEmpty)
     }
 
+
+    func testDefaultAndSharedItemsAreIndependent() throws {
+        let backend = ScopedKeychainStub()
+        backend.defaultGroup = "TEAM.shared"
+        let scope = try IdentityStorageScope(bundleID: "com.example.app", projectID: "project", username: "org") {
+            XCTAssertEqual($0, "group.notifly.org")
+            return nil
+        }
+        XCTAssertNil(scope.sharedGroup)
+        let local = try Keychain<String>(
+            service: scope.localService, account: scope.account, accessGroup: nil, keychain: backend)
+        let shared = try Keychain<String>(
+            service: "tech.notifly.identity", account: "project", accessGroup: "group.notifly.org", keychain: backend)
+        try shared.save("A")
+        XCTAssertNil(try local.load())
+        try local.save("B")
+        try local.save("C")
+        XCTAssertEqual(try local.load(), "C")
+        XCTAssertEqual(try shared.load(), "A")
+        XCTAssertNotNil(backend.items[.init(
+            group: "TEAM.shared", service: "tech.notifly.identity.local.v1.com.example.app.org", account: "project")])
+        try local.delete()
+        XCTAssertNil(try local.load())
+        XCTAssertEqual(try shared.load(), "A")
+    }
+
+    func testAmbiguousDefaultLookupDoesNotMutate() throws {
+        let backend = ScopedKeychainStub()
+        for group in ["TEAM.one", "TEAM.two"] {
+            backend.items[.init(group: group, service: "local", account: "p")] = Data()
+        }
+        let local = try Keychain<String>(service: "local", account: "p", accessGroup: nil, keychain: backend)
+        XCTAssertThrowsError(try local.load())
+        XCTAssertThrowsError(try local.save("B"))
+        XCTAssertThrowsError(try local.delete())
+        XCTAssertEqual(backend.writeCount, 0)
+        XCTAssertEqual(backend.items.count, 2)
+    }
+
+    func testScopeSeparatesDottedOrganizationsAndApplications() throws {
+        let a = try IdentityStorageScope(bundleID: "app.one", projectID: "p", username: "org") { _ in nil }
+        let b = try IdentityStorageScope(bundleID: "app", projectID: "p", username: "one.org") {
+            $0 == "group.notifly.one.org" ? URL(fileURLWithPath: "/test") : nil
+        }
+        XCTAssertNotEqual(a.localService, b.localService)
+        XCTAssertEqual(b.sharedGroup, "group.notifly.one.org")
+    }
+
     private func makeStore(_ backend: StubKeychain) throws -> Keychain<SampleValue> {
         try Keychain(
             service: "test.service",
