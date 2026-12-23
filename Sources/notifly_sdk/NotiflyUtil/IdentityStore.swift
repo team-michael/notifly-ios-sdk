@@ -86,11 +86,7 @@ final class IdentityStore {
             externalUserID: value
         )
         if identity != current {
-            do {
-                try shared?.invalidate()
-            } catch {
-                Logger.error("Failed to invalidate the notification identity in both shared stores.")
-            }
+            invalidatePublication()
             do {
                 try keychain.save(identity)
             } catch {
@@ -106,6 +102,14 @@ final class IdentityStore {
         lock.lock()
         defer { lock.unlock() }
         if let identity = cachedIdentity { publish(identity) }
+    }
+
+    private func invalidatePublication() {
+        do {
+            try shared?.invalidate()
+        } catch {
+            Logger.error("Failed to invalidate the notification identity in both shared stores.")
+        }
     }
 
     private func publish(_ identity: StoredIdentity) {
@@ -142,14 +146,18 @@ final class IdentityStore {
         var current = stored
         var sources: [(UserDefaults, [String: String])] = []
         var canImport = stored == nil && !adopted
+        var deviceOnly = false
         if canImport, let shared = shared {
             switch try shared.readForMigration() {
             case .missing: break
             case .legacy(let identity): current = identity
             case .published: canImport = false
+            case .publishedByAnotherApp:
+                // Only the old device account is bundle-scoped. Never take the other app's user.
+                deviceOnly = true
             }
         }
-        if current == nil && canImport {
+        if current == nil && canImport && !deviceOnly {
             for domain in migrationDomains {
                 let values = try legacyValues(in: domain)
                 if values.isEmpty { continue }
@@ -184,10 +192,14 @@ final class IdentityStore {
         }
         guard let identity = current else { return nil }
         try validate(identity)
-        if identity != stored { try writeAndVerify(identity) }
+        if identity != stored {
+            // The local item can disappear while a same-build notification snapshot survives.
+            if stored == nil && !canImport { invalidatePublication() }
+            try writeAndVerify(identity)
+        }
         if !adopted {
             // Once local state exists, obsolete defaults must never override it or block its use.
-            if sources.isEmpty {
+            if sources.isEmpty && !deviceOnly {
                 for domain in migrationDomains {
                     guard let values = try? legacyValues(in: domain), !values.isEmpty else { continue }
                     try? removeLegacyValues(values, in: domain, matching: identity)

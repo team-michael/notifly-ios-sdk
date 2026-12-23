@@ -84,6 +84,26 @@ final class NotificationIdentityTests: XCTestCase {
         XCTAssertEqual(records.map(\.external_user_id), ["A"])
     }
 
+    func testFailedPublicationAfterLocalLossCannotDeliverAsPreviousUser() throws {
+        try fixture.local.delete()
+        fixture.backend.writeErrors["group.notifly.org"] = errSecInteractionNotAllowed
+        try fixture.register(group: true, device: "replacement")
+        let current = try NotiflyStore.loadIdentity()
+        XCTAssertEqual(current.deviceID, "replacement")
+        XCTAssertNil(current.externalUserID)
+        fixture.backend.writeErrors.removeAll()
+
+        try fixture.register(group: true, isExtension: true)
+        XCTAssertThrowsError(try NotiflyStore.loadIdentity())
+        try receive(user: "7111a1723db95d2dae29057423f39ed1", tracks: false)
+        try receive(tracks: false)
+
+        try fixture.register(group: true)
+        XCTAssertEqual(try NotiflyStore.loadIdentity(), current)
+        try fixture.register(group: true, isExtension: true)
+        XCTAssertEqual(try NotiflyStore.loadIdentity(), current)
+    }
+
     func testSharedReadFailureDuringLogoutBlocksStaleDeliveryAfterUnlock() throws {
         fixture.backend.readErrors["group.notifly.org"] = errSecInteractionNotAllowed
         try NotiflyStore.setExternalUserID(nil)

@@ -7,6 +7,7 @@ struct SharedIdentityStore {
         case missing
         case legacy(StoredIdentity)
         case published
+        case publishedByAnotherApp
     }
 
     private let keychain: Keychain<SharedIdentityRecord>
@@ -29,7 +30,13 @@ struct SharedIdentityStore {
 
     func readForMigration() throws -> MigrationSource {
         guard let record = try keychain.load() else { return .missing }
-        if record.isPublished { return .published }
+        if record.isPublished {
+            // A different host's snapshot says nothing about this app's migration history.
+            guard let host = host, let publication = record.publication, publication.schema == 1,
+                !publication.hostBundleID.isEmpty, let identity = record.identity, owns(identity)
+            else { return .published }
+            return publication.hostBundleID == host.bundleID ? .published : .publishedByAnotherApp
+        }
         guard let identity = record.identity, owns(identity) else {
             throw IdentityStoreError.conflictingIdentity
         }

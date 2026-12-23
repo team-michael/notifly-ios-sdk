@@ -306,6 +306,27 @@ final class IdentityIntegrationTests: XCTestCase {
         XCTAssertEqual(try f.local.load()?.externalUserID, "A")
     }
 
+    func testOtherAppsPublicationDoesNotBlockOwnLegacyDevice() throws {
+        let f = try makeMigrationHost()
+        try f.register(group: true, device: "first-device")
+        try NotiflyStore.setExternalUserID("A")
+        let legacy = ScopedKeychainStub.Item(group: "TEAM.app", service: "", account: "another.app.notiflyUniqueDeviceId")
+        f.backend.items[legacy] = Data("D1".utf8)
+        f.legacy.set("project", forKey: "project_notifly_project_id")
+        f.legacy.set("stale", forKey: "project_notifly_external_user_id")
+
+        try f.register(group: true, device: "changed-idfv", bundle: "another.app")
+        let migrated = try NotiflyStore.loadIdentity()
+        XCTAssertEqual(migrated.deviceID, "D1")
+        XCTAssertNil(migrated.externalUserID)
+        XCTAssertEqual(f.legacy.string(forKey: "project_notifly_external_user_id"), "stale")
+        XCTAssertEqual(f.backend.items[legacy], Data("D1".utf8))
+        XCTAssertEqual(try f.shared.load()?.externalUserID, "A")
+        XCTAssertEqual(try f.shared.load()?.deviceID, "first-device")
+        try f.register(group: false, bundle: "another.app")
+        XCTAssertEqual(try NotiflyStore.loadIdentity(), migrated)
+    }
+
     func testConcurrentChangesCannotLeaveAnOlderSnapshot() throws {
         let f = try makeMigrationHost()
         try f.register(group: true)
