@@ -34,6 +34,29 @@ final class IdentityIntegrationTests: XCTestCase {
         XCTAssertEqual(AppHelper.getDeviceID(), deviceID)
     }
 
+    func testAnonymousHashSurvivesLegacyDeviceImportAndGroupAddition() throws {
+        let f = try MigrationFixture()
+        defer { f.clear() }
+        let legacy = ScopedKeychainStub.Item(group: "TEAM.app", service: "", account: "test.app.notiflyUniqueDeviceId")
+        f.backend.items[legacy] = Data(deviceID.utf8)
+        for (index, enabled) in [false, true, false].enumerated() {
+            let scope = try IdentityStorageScope(bundleID: "test.app", projectID: projectID, username: username) { _ in
+                enabled ? FileManager.default.temporaryDirectory : nil
+            }
+            NotiflyStore.register(
+                projectId: projectID, org: username, defaults: f.legacy, keychain: f.backend,
+                newDeviceID: "different-\(index)", scope: scope,
+                host: IdentityHost(bundleID: "test.app", version: "1.0", build: String(index + 1)),
+                standard: f.standard)
+            XCTAssertEqual(AppHelper.getDeviceID(), deviceID)
+            XCTAssertEqual(AppHelper.getNotiflyDeviceID()?.lowercased(), "44ad3d8cb42257f6a8f61644c35a68b6")
+            XCTAssertNil(UserManager().externalUserID)
+            XCTAssertEqual(try UserManager().getNotiflyUserID(), "1670faaa3386595a94432540fe22bda7")
+            XCTAssertEqual(f.backend.items[legacy], Data(deviceID.utf8))
+            f.backend.readErrorsByAccount[legacy.account] = errSecInteractionNotAllowed
+        }
+    }
+
     func testFreshInstallPersistsOnceAndRegistrationDoesNotRecreateMarker() throws {
         let fixture = try register(hasLegacy: false)
         let identity = try NotiflyStore.loadIdentity()

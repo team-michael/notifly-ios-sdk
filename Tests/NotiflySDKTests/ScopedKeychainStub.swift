@@ -18,6 +18,8 @@ final class ScopedKeychainStub: KeychainProcessing {
     var beforeSharedUpdate: (() -> Void)?
     var afterWrite: ((String) -> Void)?
     var readGroups: [String] = []
+    var readAccounts: [String] = []
+    var readErrorsByAccount: [String: OSStatus] = [:]
     var writeCount = 0
 
     private func item(_ query: [String: Any]) -> Item {
@@ -31,6 +33,8 @@ final class ScopedKeychainStub: KeychainProcessing {
     func copyMatching(_ query: [String: Any]) -> (OSStatus, AnyObject?) {
         let key = item(query)
         readGroups.append(key.group)
+        readAccounts.append(key.account)
+        if let error = readErrorsByAccount[key.account] { return (error, nil) }
         if let error = readErrors[key.group] { return (error, nil) }
         let matches = items.keys.filter {
             $0.service == key.service && $0.account == key.account

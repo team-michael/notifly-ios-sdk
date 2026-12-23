@@ -299,6 +299,84 @@ final class IdentityStoreTests: XCTestCase {
         XCTAssertEqual(f.standard.string(forKey: "project_notifly_external_user_id"), "other")
     }
 
+    func testLegacyDevicePriority() throws {
+        let old = ScopedKeychainStub.Item(group: "TEAM.app", service: "", account: "app.notiflyUniqueDeviceId")
+        let shared = StoredIdentity(projectID: "project", username: "org", deviceID: "D2", externalUserID: "B")
+        let loggedOut = StoredIdentity(projectID: "project", username: "org", deviceID: "D4", externalUserID: nil)
+
+        func seedUser(in defaults: UserDefaults, device: String? = "D3") {
+            defaults.set("project", forKey: "project_notifly_project_id")
+            defaults.set("A", forKey: "project_notifly_external_user_id")
+            defaults.set(device, forKey: "project_notifly_deviceId")
+        }
+
+        func check(
+            _ device: String, user: String?, readsOld: Bool, group: Bool = false,
+            line: UInt = #line, prepare: (MigrationFixture) throws -> Void = { _ in }
+        ) throws {
+            let f = try migrationSetup()
+            f.backend.items[old] = Data("D1".utf8)
+            try prepare(f)
+            let originalBytes = f.backend.items[old]
+            let result = try f.open(group: group).load(orCreate: f.initial)
+            XCTAssertEqual(result.deviceID, device, line: line)
+            XCTAssertEqual(result.externalUserID, user, line: line)
+            XCTAssertEqual(f.backend.readAccounts.contains(old.account), readsOld, line: line)
+            XCTAssertEqual(f.backend.items[old], originalBytes, line: line)
+            XCTAssertEqual(try f.local.load(), result, line: line)
+        }
+
+        try check("D1", user: nil, readsOld: true)
+        try check("D1", user: nil, readsOld: true, group: true)
+        try check("D1", user: "A", readsOld: true) { seedUser(in: $0.legacy, device: nil) }
+        try check("D3", user: "A", readsOld: false) { seedUser(in: $0.legacy) }
+        try check("D3", user: "A", readsOld: false) { seedUser(in: $0.standard) }
+        try check("D2", user: "B", readsOld: false, group: true) {
+            try $0.seedShared(shared)
+            seedUser(in: $0.legacy)
+        }
+        try check("D4", user: nil, readsOld: false, group: true) {
+            try $0.local.save(loggedOut)
+            try $0.seedShared(shared)
+            seedUser(in: $0.legacy)
+        }
+        try check("new-device", user: nil, readsOld: false) {
+            $0.standard.set(true, forKey: $0.local.adoptionKey)
+            seedUser(in: $0.legacy)
+        }
+        try check("new-device", user: nil, readsOld: true) { $0.backend.items[old] = nil }
+    }
+
+    func testLegacyDeviceReadFailureNeverAllocatesReplacement() throws {
+        let old = ScopedKeychainStub.Item(group: "TEAM.app", service: "", account: "app.notiflyUniqueDeviceId")
+        let duplicate = ScopedKeychainStub.Item(group: "TEAM.shared", service: "", account: old.account)
+        let bytes = Data("D1".utf8)
+
+        func check(line: UInt = #line, inject: (ScopedKeychainStub) -> Void) throws {
+            let f = try migrationSetup()
+            let store = try f.open(group: false)
+            f.backend.items[old] = bytes
+            inject(f.backend)
+            let before = f.backend.items
+            XCTAssertThrowsError(try store.load(orCreate: f.initial), line: line)
+            XCTAssertEqual(f.backend.items, before, line: line)
+            XCTAssertEqual(f.backend.writeCount, 0, line: line)
+            XCTAssertFalse(f.standard.bool(forKey: f.local.adoptionKey), line: line)
+
+            f.backend.readErrorsByAccount.removeAll()
+            f.backend.items[duplicate] = nil
+            f.backend.items[old] = bytes
+            XCTAssertEqual(try store.load(orCreate: f.initial).deviceID, "D1", line: line)
+        }
+
+        try check { $0.readErrorsByAccount[old.account] = errSecInteractionNotAllowed }
+        try check { $0.readErrorsByAccount[old.account] = errSecMissingEntitlement }
+        try check { $0.items[duplicate] = Data("D2".utf8) }
+        try check { $0.items[old] = Data() }
+        try check { $0.items[old] = Data([0xff]) }
+        try check { $0.items[old] = Data("  ".utf8) }
+    }
+
     func testLegacyDeviceOnlyItemIsReadWithoutModification() throws {
         let f = try migrationSetup()
         let key = ScopedKeychainStub.Item(group: "TEAM.app", service: "", account: "app.notiflyUniqueDeviceId")
