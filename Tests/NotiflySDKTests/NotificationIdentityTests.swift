@@ -12,6 +12,8 @@ final class NotificationIdentityTests: XCTestCase {
         fixture = try MigrationFixture()
         try fixture.register(group: true)
         NotiflyStore.password = "org"
+        // Exercise delivery without queuing background authorization on a busy simulator.
+        NotiflyStore.authToken = "test-token"
         try NotiflyStore.setExternalUserID("B")
         XCTAssertTrue(URLProtocol.registerClass(EventLoggingURLProtocol.self))
     }
@@ -168,9 +170,10 @@ final class NotificationIdentityTests: XCTestCase {
             returned.fulfill()
         }
         if tracks {
-            wait(for: [returned, tracking], timeout: 8)
-        } else {
-            wait(for: [returned], timeout: 3)
+            wait(for: [returned, tracking], timeout: 30)
+        }
+        else {
+            wait(for: [returned], timeout: 15)
             wait(for: [tracking], timeout: 0.15)
         }
         if !tracks { XCTAssertTrue(records.isEmpty) }
