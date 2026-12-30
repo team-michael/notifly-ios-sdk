@@ -89,7 +89,8 @@ final class IdentityStore {
             invalidatePublication()
             do {
                 try keychain.save(identity)
-            } catch {
+            }
+            catch {
                 publish(current)
                 throw error
             }
@@ -107,7 +108,8 @@ final class IdentityStore {
     private func invalidatePublication() {
         do {
             try shared?.invalidate()
-        } catch {
+        }
+        catch {
             Logger.error("Failed to invalidate the notification identity in both shared stores.")
         }
     }
@@ -115,7 +117,8 @@ final class IdentityStore {
     private func publish(_ identity: StoredIdentity) {
         do {
             try shared?.publish(identity)
-        } catch {
+        }
+        catch {
             Logger.error("Failed to refresh notification identity. Will retry on initialization or user change.")
         }
     }
@@ -138,13 +141,46 @@ final class IdentityStore {
         return [defaults]
     }
 
+    private typealias LegacySource = (domain: UserDefaults, values: [String: String])
+
+    // A missing project marker means a partial record. An empty list means no legacy data.
+    private func legacySources() throws -> [LegacySource]? {
+        var sources: [LegacySource] = []
+        for domain in migrationDomains {
+            let values = try legacyValues(in: domain)
+            if values.isEmpty { continue }
+            guard let marker = values[NotiflyCustomDefaultKey.projectId] else { return nil }
+            guard marker == projectID, sources.first.map({ $0.values == values }) ?? true else {
+                throw IdentityStoreError.conflictingIdentity
+            }
+            sources.append((domain, values))
+        }
+        return sources
+    }
+
+    private func finishMigration(_ identity: StoredIdentity, sources: [LegacySource], deviceOnly: Bool) throws {
+        // Once local state exists, obsolete defaults must never override it or block its use.
+        if sources.isEmpty && !deviceOnly {
+            for domain in migrationDomains {
+                guard let values = try? legacyValues(in: domain), !values.isEmpty else { continue }
+                try? removeLegacyValues(values, in: domain, matching: identity)
+            }
+        }
+        else {
+            for (domain, values) in sources {
+                try removeLegacyValues(values, in: domain, matching: identity)
+            }
+        }
+        migrationDefaults?.set(true, forKey: keychain.adoptionKey)
+    }
+
     private func loadUncached(orCreate initial: StoredIdentity? = nil) throws -> StoredIdentity? {
         cachedIdentity = nil
         let stored = try keychain.load()
         if let stored = stored { try validate(stored) }
         let adopted = migrationDefaults?.bool(forKey: keychain.adoptionKey) == true
         var current = stored
-        var sources: [(UserDefaults, [String: String])] = []
+        var sources: [LegacySource] = []
         var canImport = stored == nil && !adopted
         var deviceOnly = false
         if canImport, let shared = shared {
@@ -158,23 +194,18 @@ final class IdentityStore {
             }
         }
         if current == nil && canImport && !deviceOnly {
-            for domain in migrationDomains {
-                let values = try legacyValues(in: domain)
-                if values.isEmpty { continue }
-                guard let marker = values[NotiflyCustomDefaultKey.projectId] else {
-                    if initial == nil { return nil }
-                    throw IdentityStoreError.conflictingIdentity
-                }
-                guard marker == projectID, sources.first.map({ $0.1 == values }) ?? true else {
-                    throw IdentityStoreError.conflictingIdentity
-                }
-                sources.append((domain, values))
+            guard let records = try legacySources() else {
+                if initial == nil { return nil }
+                throw IdentityStoreError.conflictingIdentity
             }
-            if let values = sources.first?.1 {
+            sources = records
+            if let values = sources.first?.values {
                 let legacy = StoredIdentity(
-                    projectID: projectID, username: values[NotiflyCustomDefaultKey.username],
+                    projectID: projectID,
+                    username: values[NotiflyCustomDefaultKey.username],
                     deviceID: values[NotiflyCustomDefaultKey.deviceId],
-                    externalUserID: values[NotiflyCustomDefaultKey.externalUserId])
+                    externalUserID: values[NotiflyCustomDefaultKey.externalUserId]
+                )
                 try validate(legacy)
                 current = legacy
             }
@@ -183,9 +214,11 @@ final class IdentityStore {
             var deviceID = current?.deviceID
             if deviceID == nil && canImport { deviceID = try legacyDeviceID() }
             current = StoredIdentity(
-                projectID: projectID, username: current?.username ?? initial.username,
+                projectID: projectID,
+                username: current?.username ?? initial.username,
                 deviceID: deviceID ?? initial.deviceID,
-                externalUserID: current == nil ? initial.externalUserID : current?.externalUserID)
+                externalUserID: current == nil ? initial.externalUserID : current?.externalUserID
+            )
             guard current?.username != nil, current?.deviceID != nil else {
                 throw IdentityStoreError.identityUnavailable
             }
@@ -198,18 +231,7 @@ final class IdentityStore {
             try writeAndVerify(identity)
         }
         if !adopted {
-            // Once local state exists, obsolete defaults must never override it or block its use.
-            if sources.isEmpty && !deviceOnly {
-                for domain in migrationDomains {
-                    guard let values = try? legacyValues(in: domain), !values.isEmpty else { continue }
-                    try? removeLegacyValues(values, in: domain, matching: identity)
-                }
-            } else {
-                for (domain, values) in sources {
-                    try removeLegacyValues(values, in: domain, matching: identity)
-                }
-            }
-            migrationDefaults?.set(true, forKey: keychain.adoptionKey)
+            try finishMigration(identity, sources: sources, deviceOnly: deviceOnly)
         }
         cachedIdentity = identity
         if initial != nil { publish(identity) }

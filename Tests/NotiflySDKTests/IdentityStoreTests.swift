@@ -214,7 +214,47 @@ final class IdentityStoreTests: XCTestCase {
         XCTAssertEqual(try fixture.keychain.load(), identity)
     }
 
+    private var legacyValues: [String: String] {
+        [
+            "project_notifly_project_id": "project",
+            "project_notifly_username": "org",
+            "project_notifly_deviceId": "original-Device-한글",
+            "project_notifly_external_user_id": "user"
+        ]
+    }
 
+    private func assertLegacyPreserved(_ defaults: UserDefaults, file: StaticString = #filePath, line: UInt = #line) {
+        for (key, value) in legacyValues {
+            XCTAssertEqual(defaults.string(forKey: key), value, file: file, line: line)
+        }
+    }
+
+    private func makeFixture(
+        hasLegacy: Bool = true,
+        stored: StoredIdentity? = nil,
+        isReadOnly: Bool = false
+    ) throws -> IdentityFixture {
+        let suite = "tech.notifly.identity-store-tests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        if hasLegacy {
+            for (key, value) in legacyValues { defaults.set(value, forKey: key) }
+        }
+        let backend = IdentityTestKeychain()
+        backend.data = try stored.map { try JSONEncoder().encode($0) }
+        let keychain = try Keychain<StoredIdentity>(
+            service: "test.identity", account: "project", accessGroup: "group.test", keychain: backend
+        )
+        let store = try IdentityStore(
+            projectID: "project", defaults: defaults, keychain: keychain, isReadOnly: isReadOnly
+        )
+        return IdentityFixture(defaults: defaults, backend: backend, keychain: keychain, store: store)
+    }
+}
+
+// MARK: - App Group migration
+
+extension IdentityStoreTests {
     private func migrationSetup() throws -> MigrationFixture {
         let fixture = try MigrationFixture()
         addTeardownBlock { fixture.clear() }
@@ -392,7 +432,6 @@ final class IdentityStoreTests: XCTestCase {
         XCTAssertEqual(try f.open().load(orCreate: f.initial), f.initial)
     }
 
-
     func testBlankDeviceCannotBeAdoptedOrPublished() throws {
         for device in ["", " \t\n"] {
             let f = try migrationSetup()
@@ -440,43 +479,6 @@ final class IdentityStoreTests: XCTestCase {
             try f.register(group: true, isExtension: true)
             XCTAssertNotNil(try NotiflyStore.loadIdentity())
         }
-    }
-
-    private var legacyValues: [String: String] {
-        [
-            "project_notifly_project_id": "project",
-            "project_notifly_username": "org",
-            "project_notifly_deviceId": "original-Device-한글",
-            "project_notifly_external_user_id": "user"
-        ]
-    }
-
-    private func assertLegacyPreserved(_ defaults: UserDefaults, file: StaticString = #filePath, line: UInt = #line) {
-        for (key, value) in legacyValues {
-            XCTAssertEqual(defaults.string(forKey: key), value, file: file, line: line)
-        }
-    }
-
-    private func makeFixture(
-        hasLegacy: Bool = true,
-        stored: StoredIdentity? = nil,
-        isReadOnly: Bool = false
-    ) throws -> IdentityFixture {
-        let suite = "tech.notifly.identity-store-tests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
-        if hasLegacy {
-            for (key, value) in legacyValues { defaults.set(value, forKey: key) }
-        }
-        let backend = IdentityTestKeychain()
-        backend.data = try stored.map { try JSONEncoder().encode($0) }
-        let keychain = try Keychain<StoredIdentity>(
-            service: "test.identity", account: "project", accessGroup: "group.test", keychain: backend
-        )
-        let store = try IdentityStore(
-            projectID: "project", defaults: defaults, keychain: keychain, isReadOnly: isReadOnly
-        )
-        return IdentityFixture(defaults: defaults, backend: backend, keychain: keychain, store: store)
     }
 }
 
@@ -569,7 +571,6 @@ final class MigrationFixture {
                 try IdentityStore.legacyDeviceID(bundleID: "app", keychain: backend)
             })
     }
-
 
     func register(
         group: Bool, device: String = "new-device", bundle: String = "app", build: String = "1",
