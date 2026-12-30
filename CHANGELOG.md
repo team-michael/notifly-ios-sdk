@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.13.1] - 2026-12-30
+
+### Upgrade notes
+
+- Update the app and Notification Service Extension together. Keep the existing App Group until the updated SDK has successfully migrated each device. Installing the update alone does not migrate identifiers.
+- Avoid rolling back after migration. If the user signs out or switches accounts on an older SDK, upgrading again can restore the previous SDK user. Apps that share an App Group and project cannot distinguish the owner of a legacy record.
+- After an app update, delivery tracking resumes once the host app has saved a current shared identity. Notification content and attachments remain available before the first launch.
+
+### Changed
+
+- The app now stores identifiers in its default Keychain even without an App Group. When a group is configured, the app shares a copy with the notification extension.
+- Skip `push_delivered` when the shared identity is missing, pending, from a different app build, or inconsistent with the notification recipient.
+
+### Fixed
+
+- Preserve the anonymous user ID for the same project by reusing the app’s legacy device ID when no newer ID is available. Adding an App Group can still make a legacy external user ID unavailable.
+- When a shared Keychain update fails, the app can mark the old copy as pending in the group container. The extension skips tracking until the app publishes the current identity.
+
 ## [2.13.0] - 2026-12-18
 
 ### Added

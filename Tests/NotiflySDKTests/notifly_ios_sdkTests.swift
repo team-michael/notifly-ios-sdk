@@ -22,7 +22,8 @@ class notifly_ios_sdkTests: XCTestCase {
             org: "sdk-user",
             defaults: defaults,
             keychain: IdentityTestKeychain(),
-            newDeviceID: "tracking-device"
+            newDeviceID: "tracking-device",
+            scope: try IdentityStorageScope(bundleID: "test.app", projectID: trackingTestProjectID, username: "sdk-user") { _ in nil }
         )
     }
 

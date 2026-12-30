@@ -34,6 +34,29 @@ final class IdentityIntegrationTests: XCTestCase {
         XCTAssertEqual(AppHelper.getDeviceID(), deviceID)
     }
 
+    func testAnonymousHashSurvivesLegacyDeviceImportAndGroupAddition() throws {
+        let f = try MigrationFixture()
+        defer { f.clear() }
+        let legacy = ScopedKeychainStub.Item(group: "TEAM.app", service: "", account: "test.app.notiflyUniqueDeviceId")
+        f.backend.items[legacy] = Data(deviceID.utf8)
+        for (index, enabled) in [false, true, false].enumerated() {
+            let scope = try IdentityStorageScope(bundleID: "test.app", projectID: projectID, username: username) { _ in
+                enabled ? FileManager.default.temporaryDirectory : nil
+            }
+            NotiflyStore.register(
+                projectId: projectID, org: username, defaults: f.legacy, keychain: f.backend,
+                newDeviceID: "different-\(index)", scope: scope,
+                host: IdentityHost(bundleID: "test.app", version: "1.0", build: String(index + 1)),
+                standard: f.standard)
+            XCTAssertEqual(AppHelper.getDeviceID(), deviceID)
+            XCTAssertEqual(AppHelper.getNotiflyDeviceID()?.lowercased(), "44ad3d8cb42257f6a8f61644c35a68b6")
+            XCTAssertNil(UserManager().externalUserID)
+            XCTAssertEqual(try UserManager().getNotiflyUserID(), "1670faaa3386595a94432540fe22bda7")
+            XCTAssertEqual(f.backend.items[legacy], Data(deviceID.utf8))
+            f.backend.readErrorsByAccount[legacy.account] = errSecInteractionNotAllowed
+        }
+    }
+
     func testFreshInstallPersistsOnceAndRegistrationDoesNotRecreateMarker() throws {
         let fixture = try register(hasLegacy: false)
         let identity = try NotiflyStore.loadIdentity()
@@ -143,21 +166,21 @@ final class IdentityIntegrationTests: XCTestCase {
         XCTAssertEqual(try storedIdentity(fixture.backend).externalUserID, "server-user")
     }
 
-    func testExtensionReadsLegacyAndLaterAppChangesWithoutWriting() throws {
-        let fixture = try register(isExtension: true)
-        let legacy = try NotiflyStore.loadIdentity()
-        XCTAssertEqual(legacy.deviceID, deviceID)
+    func testExtensionRejectsLegacyAndReadsNewAppPublicationWithoutWriting() throws {
+        let f = try makeMigrationHost()
+        try f.seedShared(StoredIdentity(projectID: "project", username: "org", deviceID: deviceID, externalUserID: "A"))
+        try f.register(group: true, isExtension: true)
+        let before = f.backend.writeCount
+        XCTAssertThrowsError(try NotiflyStore.loadIdentity())
         XCTAssertThrowsError(try NotiflyStore.setExternalUserID(nil))
-        XCTAssertEqual(fixture.backend.writes, 0)
-        XCTAssertNotNil(fixture.defaults.object(forKey: legacyKey("notifly_project_id")))
-
-        let loggedOut = StoredIdentity(
-            projectID: projectID, username: username, deviceID: deviceID, externalUserID: nil
-        )
-        fixture.backend.data = try JSONEncoder().encode(loggedOut)
-        XCTAssertEqual(try NotiflyStore.loadIdentity(), loggedOut)
-        XCTAssertEqual(fixture.backend.writes, 0)
-        XCTAssertNotNil(fixture.defaults.object(forKey: legacyKey("notifly_project_id")))
+        XCTAssertEqual(f.backend.writeCount, before)
+        try f.register(group: true)
+        try NotiflyStore.setExternalUserID(nil)
+        try f.register(group: true, isExtension: true)
+        let after = f.backend.writeCount
+        XCTAssertNil(try NotiflyStore.loadIdentity().externalUserID)
+        XCTAssertEqual(try NotiflyStore.loadIdentity().deviceID, deviceID)
+        XCTAssertEqual(f.backend.writeCount, after)
     }
 
     func testExtensionDoesNotGenerateIdentityBeforeHostAppRuns() throws {
@@ -193,6 +216,128 @@ final class IdentityIntegrationTests: XCTestCase {
         XCTAssertEqual(fixture.defaults.string(forKey: legacyKey("notifly_username")), "different-org")
     }
 
+
+    private func makeMigrationHost() throws -> MigrationFixture {
+        let fixture = try MigrationFixture()
+        addTeardownBlock { fixture.clear() }
+        return fixture
+    }
+
+    func testReenableUsesBInsteadOfSharedA() throws {
+        let f = try makeMigrationHost()
+        try f.register(group: true, device: "first")
+        try NotiflyStore.setExternalUserID("A")
+        try f.register(group: false, device: "second")
+        XCTAssertEqual(try NotiflyStore.loadIdentity().externalUserID, "A")
+        XCTAssertTrue(UserManager().changeExternalUserId(newValue: "B"))
+        XCTAssertEqual(try f.shared.load()?.externalUserID, "A")
+        try f.register(group: true, device: "third")
+        let result = try NotiflyStore.loadIdentity()
+        XCTAssertEqual(result.externalUserID, "B")
+        XCTAssertEqual(result.deviceID, "first")
+        XCTAssertEqual(try f.shared.load(), result)
+        XCTAssertEqual(try f.local.load(), result)
+    }
+
+    func testReenableAfterLogoutKeepsAnonymous() throws {
+        let f = try makeMigrationHost()
+        let original = StoredIdentity(projectID: "project", username: "org", deviceID: deviceID, externalUserID: "A")
+        try f.seedShared(original)
+        try f.register(group: true)
+        XCTAssertEqual(try NotiflyStore.loadIdentity(), original)
+        try f.register(group: false)
+        try NotiflyStore.setExternalUserID("B")
+        try NotiflyStore.setExternalUserID(nil)
+        try f.register(group: true)
+        let signedOut = try NotiflyStore.loadIdentity()
+        XCTAssertNil(signedOut.externalUserID)
+        XCTAssertEqual(signedOut.deviceID, deviceID)
+        XCTAssertEqual(try f.shared.load(), signedOut)
+    }
+
+    func testFailedMirrorRetriesLatestOnly() throws {
+        let f = try makeMigrationHost()
+        try f.register(group: true)
+        try NotiflyStore.setExternalUserID("A")
+        f.backend.writeErrors["group.notifly.org"] = errSecInteractionNotAllowed
+        let users = UserManager()
+        XCTAssertTrue(users.changeExternalUserId(newValue: "B"))
+        XCTAssertTrue(users.changeExternalUserId(newValue: nil))
+        XCTAssertEqual(try f.shared.load()?.externalUserID, "A")
+        XCTAssertNil(try XCTUnwrap(f.local.load()).externalUserID)
+        f.backend.writeErrors.removeAll()
+        NotiflyStore.register(projectId: "project", org: "org")
+        XCTAssertNil(try XCTUnwrap(f.shared.load()).externalUserID)
+        let writes = f.backend.writeCount
+        _ = try NotiflyStore.loadIdentity()
+        XCTAssertEqual(f.backend.writeCount, writes)
+    }
+
+    func testLocalFailureDoesNotPublishNewUser() throws {
+        let f = try makeMigrationHost()
+        try f.register(group: true)
+        try NotiflyStore.setExternalUserID("A")
+        f.backend.writeErrors["TEAM.app"] = errSecInteractionNotAllowed
+        XCTAssertFalse(UserManager().changeExternalUserId(newValue: "B"))
+        XCTAssertEqual(try NotiflyStore.loadIdentity().externalUserID, "A")
+        XCTAssertNotEqual(try f.shared.load()?.externalUserID, "B")
+    }
+
+    func testAddingGroupPublishesLocalAndServerCorrection() throws {
+        let f = try makeMigrationHost()
+        try f.register(group: false)
+        try NotiflyStore.setExternalUserID("B")
+        XCTAssertNil(try f.shared.load())
+        try f.register(group: true)
+        XCTAssertEqual(try NotiflyStore.loadIdentity().externalUserID, "B")
+        XCTAssertEqual(try f.shared.load()?.externalUserID, "B")
+        XCTAssertTrue(UserManager().changeExternalUserId(newValue: "server-user"))
+        XCTAssertEqual(try f.shared.load()?.externalUserID, "server-user")
+    }
+
+    func testForeignAppCannotOverwriteSharedSnapshot() throws {
+        let f = try makeMigrationHost()
+        try f.register(group: true)
+        try NotiflyStore.setExternalUserID("A")
+        try f.register(group: true, bundle: "another.app")
+        XCTAssertNil(try NotiflyStore.loadIdentity().externalUserID)
+        try NotiflyStore.setExternalUserID("B")
+        XCTAssertEqual(try f.shared.load()?.externalUserID, "A")
+        XCTAssertEqual(try f.local.load()?.externalUserID, "A")
+    }
+
+    func testOtherAppsPublicationDoesNotBlockOwnLegacyDevice() throws {
+        let f = try makeMigrationHost()
+        try f.register(group: true, device: "first-device")
+        try NotiflyStore.setExternalUserID("A")
+        let legacy = ScopedKeychainStub.Item(group: "TEAM.app", service: "", account: "another.app.notiflyUniqueDeviceId")
+        f.backend.items[legacy] = Data("D1".utf8)
+        f.legacy.set("project", forKey: "project_notifly_project_id")
+        f.legacy.set("stale", forKey: "project_notifly_external_user_id")
+
+        try f.register(group: true, device: "changed-idfv", bundle: "another.app")
+        let migrated = try NotiflyStore.loadIdentity()
+        XCTAssertEqual(migrated.deviceID, "D1")
+        XCTAssertNil(migrated.externalUserID)
+        XCTAssertEqual(f.legacy.string(forKey: "project_notifly_external_user_id"), "stale")
+        XCTAssertEqual(f.backend.items[legacy], Data("D1".utf8))
+        XCTAssertEqual(try f.shared.load()?.externalUserID, "A")
+        XCTAssertEqual(try f.shared.load()?.deviceID, "first-device")
+        try f.register(group: false, bundle: "another.app")
+        XCTAssertEqual(try NotiflyStore.loadIdentity(), migrated)
+    }
+
+    func testConcurrentChangesCannotLeaveAnOlderSnapshot() throws {
+        let f = try makeMigrationHost()
+        try f.register(group: true)
+        _ = try NotiflyStore.loadIdentity()
+        DispatchQueue.concurrentPerform(iterations: 12) { index in
+            do { try NotiflyStore.setExternalUserID("user-\(index)") }
+            catch { XCTFail("Unexpected failure: \(error)") }
+        }
+        XCTAssertEqual(try f.local.load(), try f.shared.load())
+    }
+
     private func storedIdentity(_ backend: IdentityTestKeychain) throws -> StoredIdentity {
         try JSONDecoder().decode(StoredIdentity.self, from: XCTUnwrap(backend.data))
     }
@@ -219,7 +364,8 @@ final class IdentityIntegrationTests: XCTestCase {
             isExtension: isExtension,
             defaults: defaults,
             keychain: backend,
-            newDeviceID: "new-device"
+            newDeviceID: "new-device",
+            scope: try IdentityStorageScope(bundleID: "test.app", projectID: projectID, username: username) { _ in nil }
         )
         return (defaults, backend)
     }
